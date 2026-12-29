@@ -30,7 +30,7 @@ import {
 
 import { Player, UnoCard, CardColor, GameLog } from './types';
 import { generateDefaultDeck, shuffleDeck, canPlayCard } from './deckGenerator';
-import { WIN_SCORE, handPoints, matchOver, openingTurn, isBluff, pickCard } from './rules';
+import { WIN_SCORE, handPoints, matchOver, openingTurn, isBluff, pickCard, seatFor } from './rules';
 import { UnoCardComponent, cardSymbol } from './components/UnoCardComponent';
 import { GameSettingsComponent } from './components/GameSettingsComponent';
 import { GameLogsComponent } from './components/GameLogsComponent';
@@ -40,6 +40,7 @@ import { ColorChooserDialog } from './components/ColorChooserDialog';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
 import { doc, setDoc, updateDoc, getDoc, getDocFromServer, onSnapshot, arrayUnion } from 'firebase/firestore';
 import { PrivateRoomDialog } from './components/PrivateRoomDialog';
+import { DrawAnimation } from './components/DrawAnimation';
 import { Network } from 'lucide-react';
 
 // Group and sort player cards by protocol (color) for better spatial organization
@@ -1890,13 +1891,14 @@ export default function App() {
       <h1 className="sr-only">UNO card game</h1>
 
       {/* Decorative Widescreen Gaming Console Box Container */}
-      <div className="w-full max-w-5xl h-[78vh] sm:h-[82vh] min-h-[640px] sm:min-h-[700px] md:min-h-[770px] max-h-[840px] rounded-3xl relative border-8 border-slate-900 bg-[radial-gradient(ellipse_at_center,#1179c9_0%,#0a4f94_55%,#062a5c_100%)] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col justify-between">
+      <div className="w-full max-w-5xl h-[78vh] sm:h-[82vh] min-h-[640px] sm:min-h-[700px] md:min-h-[770px] max-h-[840px] rounded-3xl relative border-8 border-slate-900 bg-[radial-gradient(ellipse_at_center,#0b3f78_0%,#06264d_55%,#03132b_100%)] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col justify-between">
+        <div aria-hidden="true" className="table-3d" />
 
         {/* Start menu */}
         {gameStatus === 'setup' && !isMultiplayer && (
           <div className="absolute inset-x-0 bottom-0 top-16 z-[38] flex flex-col items-center justify-center gap-4 p-6 bg-[radial-gradient(ellipse_at_center,#1179c9_0%,#0a4f94_55%,transparent_100%)]">
             <p aria-hidden="true" className="text-6xl sm:text-8xl font-black italic text-white -rotate-6 drop-shadow-[4px_6px_0_rgba(0,0,0,0.6)] text-center">
-              <span className="text-amber-300">UNO</span>
+              <span className="text-amber-300 title-3d">UNO</span>
             </p>
             <div className="flex gap-2 mb-4" aria-hidden="true">
               {['bg-red-600', 'bg-blue-600', 'bg-emerald-600', 'bg-amber-400'].map((c, i) => (
@@ -1905,13 +1907,13 @@ export default function App() {
             </div>
             <button
               onClick={() => startNewGame(botCount, botSpeedMs)}
-              className="w-64 py-4 rounded-2xl bg-slate-950 border-2 border-white/30 text-white font-black uppercase tracking-wider shadow-xl hover:scale-105 transition-transform cursor-pointer"
+              className="w-64 py-4 rounded-2xl bg-slate-950 border-2 border-white/30 text-white font-black uppercase tracking-wider btn-3d hover:scale-105 transition-transform cursor-pointer"
             >
               Play vs computer
             </button>
             <button
               onClick={() => setIsRoomDialogOpen(true)}
-              className="w-64 py-4 rounded-2xl bg-amber-400 border-2 border-white/60 text-slate-950 font-black uppercase tracking-wider shadow-xl hover:scale-105 transition-transform cursor-pointer"
+              className="w-64 py-4 rounded-2xl bg-amber-400 border-2 border-white/60 text-slate-950 font-black uppercase tracking-wider btn-3d hover:scale-105 transition-transform cursor-pointer"
             >
               Play with friends
             </button>
@@ -1968,7 +1970,7 @@ export default function App() {
 
 
         {/* ================= CENTRAL TABLE ================= */}
-        <div className="absolute top-[45%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[200px] h-[170px] sm:w-[300px] sm:h-[220px] rounded-3xl bg-sky-400/10 border-2 border-sky-200/25 shadow-[0_0_60px_rgba(56,189,248,0.25)] z-35 flex items-center justify-center">
+        <div className="absolute top-[45%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[200px] h-[170px] sm:w-[300px] sm:h-[220px] rounded-3xl z-35 flex items-center justify-center">
 
               {/* Staggered packet deal status loader overlap panel */}
               {isDealing && (
@@ -1985,45 +1987,44 @@ export default function App() {
               )}
 
               {gameStatus === 'playing' && (
-                <motion.div
-                  key={gameDirection}
-                  aria-hidden="true"
-                  animate={{ rotate: gameDirection === 'clockwise' ? 360 : -360 }}
-                  transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
-                  className="absolute w-40 h-40 sm:w-52 sm:h-52 rounded-full border-4 border-dashed border-white/15 pointer-events-none"
-                />
+                <div aria-hidden="true" className="absolute pointer-events-none" style={{ transform: 'perspective(800px) rotateX(52deg)' }}>
+                  <motion.div
+                    key={gameDirection}
+                    animate={{ rotate: gameDirection === 'clockwise' ? 360 : -360 }}
+                    transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
+                    className="w-48 h-48 sm:w-64 sm:h-64 rounded-full border-4 border-dashed border-white/20"
+                  />
+                </div>
               )}
 
               {/* Draw and Discard deck central panel */}
-              <div className="flex items-center justify-center gap-3 sm:gap-10 relative z-20">
+              <div className="on-table flex items-center justify-center gap-3 sm:gap-10 relative z-20">
                 
                 {/* Draw Stack */}
-                <div className="flex flex-col items-center gap-1">
+                <div className="relative flex flex-col items-center">
                   <button
+                    data-draw-pile
                     disabled={!isYourTurn || gameStatus !== 'playing' || !!drawnPlayableCard || isDealing}
                     onClick={handleHumanDraw}
-                    className={`group relative outline-none border-0 ${
+                    className={`card-pile group relative block outline-none border-0 ${
                       isYourTurn && !drawnPlayableCard && !isDealing
                         ? 'cursor-pointer hover:scale-105 transition-transform'
                         : 'opacity-80'
                     }`}
                   >
-                    {/* Visual Cards stack pile underneath */}
-                    <div className="absolute -bottom-1 -right-1 w-16 sm:w-24 h-24 sm:h-36 bg-slate-900 border border-slate-700 rounded-lg -z-10 shadow" />
-                    <div className="absolute -bottom-2 -right-2 w-16 sm:w-24 h-24 sm:h-36 bg-slate-950 border border-slate-800 rounded-lg -z-20 shadow" />
                     
                     {/* Top draw card */}
                     <UnoCardComponent card={{} as UnoCard} faceDown={true} size="sm" />
                     
                     {isYourTurn && !drawnPlayableCard && (
-                      <div className="absolute inset-0 bg-sky-500/10 hover:bg-transparent rounded-lg flex items-center justify-center transition-colors pointer-events-none">
-                        <span className="bg-slate-950/95 border border-amber-400 text-amber-400 text-[8px] font-sans px-1.5 py-0.5 rounded font-black uppercase tracking-wider shadow animate-bounce">
+                      <div className="absolute inset-0 flex items-end justify-center pb-1.5 pointer-events-none">
+                        <span className="bg-slate-950/95 border border-amber-400 text-amber-400 text-[10px] font-sans px-1.5 py-0.5 rounded font-black uppercase tracking-wider shadow animate-bounce">
                           {pendingDraw > 0 ? `Take ${pendingDraw}` : 'Draw'}
                         </span>
                       </div>
                     )}
                   </button>
-                  <span className="text-[10px] font-bold text-white/70 mt-1">
+                  <span className="absolute top-full mt-3 text-[11px] font-bold text-white/90 whitespace-nowrap">
                     {deck.length} left
                   </span>
                 </div>
@@ -2031,16 +2032,14 @@ export default function App() {
                 {/* Discard Pile */}
                 <div className="flex flex-col items-center gap-1">
                   {topDiscardCard ? (
-                    <div className="relative">
-                      {/* Glistening halo in suit color */}
-                      <div className={`absolute -inset-1.5 rounded-2xl blur-md opacity-80 -z-10 transition-all duration-500 animate-pulse ${
-                        activeColor === 'red' ? 'bg-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.6)]' :
-                        activeColor === 'blue' ? 'bg-sky-500 shadow-[0_0_20px_rgba(14,165,233,0.6)]' :
-                        activeColor === 'green' ? 'bg-emerald-500 shadow-[0_0_20px_rgba(16,185,129,0.6)]' :
-                        'bg-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
+                    <div className="card-pile relative">
+                      {/* Ring in the color in play */}
+                      <div className={`absolute -inset-1.5 rounded-[20px] border-4 pointer-events-none ${
+                        activeColor === 'red' ? 'border-rose-500' :
+                        activeColor === 'blue' ? 'border-sky-400' :
+                        activeColor === 'green' ? 'border-emerald-400' :
+                        activeColor === 'yellow' ? 'border-amber-400' : 'border-white'
                       }`} />
-                      {/* Overlap background layers simulating piles */}
-                      <div className="absolute top-1 left-1 w-16 sm:w-24 h-24 sm:h-36 bg-[#090d16]/30 border border-slate-800 rounded-lg -z-10 rotate-3" />
                       <UnoCardComponent card={topDiscardCard} size="sm" disabled={true} />
                     </div>
                   ) : (
@@ -2089,41 +2088,9 @@ export default function App() {
           const opponents = renderedPlayersList.slice(1);
           const numOpponents = opponents.length;
 
-          // Distribute opponent count clockwise
-          let leftCount = 0;
-          let topCount = 0;
-          let rightCount = 0;
-
-          for (let i = 0; i < numOpponents; i++) {
-            if (i % 3 === 0) leftCount++;
-            else if (i % 3 === 1) topCount++;
-            else rightCount++;
-          }
-
-          let leftIdx = 0;
-          let topIdx = 0;
-          let rightIdx = 0;
-
           return opponents.map((oppPlayer, idx) => {
             const originalIndex = players.indexOf(oppPlayer);
-            
-            let side: 'left' | 'top' | 'right' = 'left';
-            let sideIndex = 0;
-            let sideTotal = 1;
-
-            if (idx % 3 === 0) {
-              side = 'left';
-              sideIndex = leftIdx++;
-              sideTotal = leftCount;
-            } else if (idx % 3 === 1) {
-              side = 'top';
-              sideIndex = topIdx++;
-              sideTotal = topCount;
-            } else {
-              side = 'right';
-              sideIndex = rightIdx++;
-              sideTotal = rightCount;
-            }
+            const { side, slot: sideIndex, of: sideTotal } = seatFor(idx, numOpponents);
 
             // Absolute positioning depending on side, with responsive adjustments
             let containerStyle: React.CSSProperties = {};
@@ -2148,7 +2115,7 @@ export default function App() {
               containerStyle = {
                 position: 'absolute',
                 top: isMobile ? '8px' : '16px',
-                left: `${15 + (sideIndex + 0.5) * (70 / sideTotal)}%`,
+                left: `${22 + (sideIndex + 0.5) * (56 / sideTotal)}%`, // clear of the corner buttons
                 transform: 'translateX(-50%)',
               };
             }
@@ -2158,8 +2125,9 @@ export default function App() {
             return (
               <div 
                 key={oppPlayer.id} 
+                data-seat={oppPlayer.id}
                 style={containerStyle}
-                className="flex flex-col items-center gap-1 z-20"
+                className="flex flex-col items-center gap-2 z-20"
               >
                 {/* Active spoken speech bubble overlay */}
                 {activeSpeech[oppPlayer.id] && (
@@ -2176,8 +2144,11 @@ export default function App() {
                 )}
 
                 {/* Opponent hand: overlapping card backs */}
-                <div className="flex justify-center">
-                  {Array.from({ length: Math.min(7, oppPlayer.cards.length) }).map((_, i) => (
+                <div
+                  className="flex justify-center"
+                  style={{ transform: `perspective(500px) ${side === 'left' ? 'rotateY(32deg)' : side === 'right' ? 'rotateY(-32deg)' : 'rotateX(-24deg)'}` }}
+                >
+                  {Array.from({ length: Math.min(numOpponents > 5 || (isMobile && numOpponents > 3) ? 3 : 7, oppPlayer.cards.length) }).map((_, i) => (
                     <div key={i} className={i ? (bigBacks ? '-ml-14' : '-ml-7') : ''}>
                       <UnoCardComponent card={{} as UnoCard} faceDown={true} size={bigBacks ? 'sm' : 'xs'} disabled={true} />
                     </div>
@@ -2233,6 +2204,8 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        <DrawAnimation players={players} active={gameStatus === 'playing' && !isDealing} />
+
         {/* ---------- SPEAKER MUTE AUDIO BUTTON ---------- */}
         <div className="absolute right-3 top-16 z-30">
           <button
@@ -2253,7 +2226,7 @@ export default function App() {
             onClick={() => setIsChatOpen(!isChatOpen)}
             aria-expanded={isChatOpen}
             aria-label="Chat"
-            className={`${gameStatus === 'playing' ? '' : 'invisible'} pointer-events-auto shrink-0 w-14 h-14 rounded-full bg-amber-400 border-4 border-white text-slate-950 flex items-center justify-center shadow-xl hover:scale-110 transition-transform cursor-pointer`}
+            className={`${gameStatus === 'playing' ? '' : 'invisible'} pointer-events-auto shrink-0 w-14 h-14 rounded-full bg-amber-400 border-4 border-white text-slate-950 flex items-center justify-center btn-3d hover:scale-110 transition-transform cursor-pointer`}
           >
             <MessageSquare className="w-6 h-6" style={{ strokeWidth: 2.5 }} />
           </button>
@@ -2267,7 +2240,7 @@ export default function App() {
             const isYourTurn = currentPlayerIndex === localPlayerIdx;
 
             return (
-              <div className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[520px] md:max-w-[880px] min-w-0 mb-0 relative group z-30">
+              <div data-seat={humanPlayerObj.id} className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[520px] md:max-w-[880px] min-w-0 mb-0 relative group z-30">
                 {/* Actively spoken quote speech bubble overlay */}
                 {activeSpeech[humanPlayerObj.id] && (
                   <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-white text-slate-900 font-black text-sm px-4 py-2 rounded-2xl shadow-xl whitespace-nowrap z-50">
@@ -2278,13 +2251,15 @@ export default function App() {
 
                 {/* Hand: flat row, every card fully visible; scrolls sideways when it gets long */}
                 <div className="w-full overflow-x-auto z-10 select-none">
-                  <div className="flex w-max mx-auto gap-1.5 px-2 pt-5 pb-3">
+                  <div className="flex w-max mx-auto gap-2 px-2 pt-5 pb-6">
                     {sortUserCards(humanPlayerObj.cards || []).map((card) => {
                       const isPlayable = isYourTurn && !drawnPlayableCard && canPlayCard(card, topDiscardCard, activeColor, pendingDraw) && !isDealing;
                       return (
                         <motion.div
                           key={card.id}
                           className={`flex-shrink-0 transition-[margin] ${isPlayable ? '-mt-3 mb-3' : ''}`}
+                          whileHover={isPlayable ? { y: -12, scale: 1.08, rotateX: 14 } : undefined}
+                          style={{ transformPerspective: 600 }}
                           initial={{ y: -220, scale: 0.15, opacity: 0 }}
                           animate={{ y: 0, scale: 1, opacity: 1 }}
                           transition={{ type: 'spring', stiffness: 150, damping: 18 }}
@@ -2328,7 +2303,7 @@ export default function App() {
             <button
               onClick={handleDeclareUno}
               disabled={!!unoDeclared[players[localPlayerIdx].id]}
-              className={`pointer-events-auto absolute right-4 bottom-28 z-40 w-24 h-24 rounded-full border-4 border-white text-white font-black italic text-2xl shadow-2xl ${
+              className={`pointer-events-auto absolute right-4 bottom-28 z-40 w-24 h-24 rounded-full border-4 border-white text-white font-black italic text-2xl btn-3d ${
                 unoDeclared[players[localPlayerIdx].id] ? 'bg-emerald-600' : 'bg-red-600 animate-bounce cursor-pointer'
               }`}
             >

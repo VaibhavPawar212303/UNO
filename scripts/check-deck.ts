@@ -1,7 +1,7 @@
 // Run: npx tsx scripts/check-deck.ts
 import assert from 'node:assert';
 import { generateDefaultDeck, canPlayCard } from '../src/deckGenerator';
-import { handPoints, openingTurn, isBluff, matchOver, pickCard } from '../src/rules';
+import { handPoints, openingTurn, isBluff, matchOver, pickCard, seatFor } from '../src/rules';
 
 const deck = generateDefaultDeck();
 assert.equal(deck.length, 108);
@@ -41,3 +41,14 @@ assert.equal(pickCard([redNum, redSkip], [redNum, redSkip]), redSkip);
 assert.equal(pickCard([blueSkip, redSkip], [blueSkip, redSkip, redNum]), redSkip);
 assert.equal(pickCard([], []), undefined);
 console.log('auto-play checks passed');
+
+// Seating follows the turn order for every table size up to 10 players
+for (let n = 1; n <= 9; n++) {
+  const seats = Array.from({ length: n }, (_, i) => seatFor(i, n));
+  // walking clockwise: left side bottom-to-top, top left-to-right, right top-to-bottom
+  const walk = seats.map((s) => (s.side === 'left' ? s.of - s.slot : s.side === 'top' ? 10 + s.slot : 20 + s.slot));
+  assert.deepEqual(walk, [...walk].sort((a, b) => a - b), `order with ${n} opponents`);
+  assert.equal(new Set(walk).size, n);
+  assert.ok(seats.every((s) => s.of <= 3 && s.slot >= 0 && s.slot < s.of));
+}
+console.log('seating checks passed');

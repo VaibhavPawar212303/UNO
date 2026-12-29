@@ -42,7 +42,7 @@ export const UnoCardComponent: React.FC<UnoCardComponentProps> = ({
 
   if (faceDown) {
     return (
-      <div className={`${s.box} rounded-xl bg-zinc-950 border-[3px] border-slate-100 relative overflow-hidden flex items-center justify-center select-none shadow-md`}>
+      <div className={`${s.box} rounded-xl bg-zinc-950 border-[3px] border-slate-100 relative overflow-hidden flex items-center justify-center select-none card-3d`}>
         <div className="absolute w-[120%] h-[55%] bg-red-600 rounded-[50%] rotate-[-25deg]" />
         <span className={`${s.back} relative font-black italic text-amber-300 -rotate-12 drop-shadow-[1px_2px_0_rgba(0,0,0,0.8)]`}>UNO</span>
       </div>
@@ -69,7 +69,7 @@ export const UnoCardComponent: React.FC<UnoCardComponentProps> = ({
           onClick();
         }
       }}
-      className={`${s.box} rounded-2xl ${colors.bg} border-[3.5px] border-slate-100 relative select-none overflow-hidden flex-shrink-0 shadow-lg
+      className={`${s.box} rounded-2xl ${colors.bg} border-[3.5px] border-slate-100 relative select-none overflow-hidden flex-shrink-0 card-3d
         ${onClick && !disabled ? 'cursor-pointer' : 'cursor-default'}
         ${isPlayable ? 'outline-4 outline-solid outline-emerald-300' : ''}`}
     >

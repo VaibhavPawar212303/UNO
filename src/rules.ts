@@ -37,3 +37,13 @@ export function pickCard(playable: UnoCard[], hand: UnoCard[]): UnoCard | undefi
     return i < 0 ? 0 : y[i] - x[i];
   })[0];
 }
+
+// Seats opponents clockwise in turn order: up the left side, across the top, down the right.
+// `order` counts from the player after you; `slot` counts from the top (sides) or the left (top row).
+export function seatFor(order: number, opponents: number) {
+  const perSide = Math.ceil((opponents - 1) / 3);
+  const onTop = opponents - 2 * perSide;
+  if (order < perSide) return { side: 'left' as const, slot: perSide - 1 - order, of: perSide };
+  if (order < perSide + onTop) return { side: 'top' as const, slot: order - perSide, of: onTop };
+  return { side: 'right' as const, slot: order - perSide - onTop, of: perSide };
+}
