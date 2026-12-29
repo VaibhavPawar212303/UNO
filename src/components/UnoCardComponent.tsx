@@ -231,8 +231,7 @@ export const UnoCardComponent: React.FC<UnoCardComponentProps> = ({
         ${cSize.width} rounded-2xl ${colors.bg} border-[3.5px] border-slate-100 ${colors.shadow}
         relative select-none text-slate-100 transition-all duration-200
         ${onClick && !disabled ? 'cursor-pointer' : 'cursor-default'}
-        ${isPlayable ? 'ring-4 ring-emerald-400 ring-offset-2 ring-offset-slate-900 border-opacity-100' : ''}
-        ${disabled && onClick ? 'opacity-65 grayscale-[20%]' : ''}
+        ${isPlayable ? 'outline-4 outline-solid outline-emerald-300' : ''}
         overflow-hidden flex-shrink-0
       `}
       style={{ boxShadow: 'inset 0 0 10px rgba(0,0,0,0.15), 0 4px 15px rgba(0,0,0,0.3)' }}

@@ -1114,11 +1114,8 @@ export default function App() {
     }
   };
 
-  // Boot on initial impact
+  // Stop any pending bot move on unmount
   useEffect(() => {
-    if (!isMultiplayerRef.current) {
-      startNewGame(botCount, botSpeedMs, customUrlsInput);
-    }
     return () => {
       if (botTimerRef.current) clearTimeout(botTimerRef.current);
     };
@@ -1704,75 +1701,6 @@ export default function App() {
     }
   };
 
-  // Curved layout calculators for seats
-  const getFanStyle = (idx: number, total: number, seat: 'left' | 'top' | 'right') => {
-    if (total === 0) return {};
-    const mid = (total - 1) / 2;
-    const diff = idx - mid;
-    const isMobile = windowWidth < 640;
-    
-    if (seat === 'left') {
-      const angle = diff * (isMobile ? 8 : 12);
-      const offset = diff * (isMobile ? 4 : 8);
-      return {
-        transform: `rotate(${angle - 70}deg) translateY(${offset}px) translateZ(0)`,
-        zIndex: idx,
-      };
-    }
-    if (seat === 'right') {
-      const angle = diff * (isMobile ? 8 : 12);
-      const offset = diff * (isMobile ? 4 : 8);
-      return {
-        transform: `rotate(${angle + 70}deg) translateY(${offset}px) translateZ(0)`,
-        zIndex: idx,
-      };
-    }
-    if (seat === 'top') {
-      const angle = diff * (isMobile ? 6 : 10);
-      const offset = diff * (isMobile ? 6 : 12);
-      return {
-        transform: `rotate(${angle + 180}deg) translateX(${offset}px) translateZ(0)`,
-        zIndex: idx,
-      };
-    }
-    return {};
-  };
-
-  // Spacing for human fanned card cluster
-  const getHumanCardStyle = (idx: number, total: number) => {
-    if (total === 0) return {};
-    const mid = (total - 1) / 2;
-    const diff = idx - mid;
-    const isMobile = windowWidth < 640;
-    
-    // Mathematically bounded overlap calculation to prevent cards from overflowing and overlapping outer buttons
-    const targetCenterWidth = isMobile ? Math.max(150, windowWidth - 145) : windowWidth < 768 ? 340 : 500;
-    const cardWidth = isMobile ? 72 : 88; // fits w-18 and w-22 compact hand sizes
-    const maxOverlap = isMobile ? 26 : 38;
-    
-    let overlap = maxOverlap;
-    if (total > 1) {
-      overlap = (targetCenterWidth - cardWidth) / (total - 1);
-      overlap = Math.min(maxOverlap, Math.max(isMobile ? 10 : 15, overlap));
-    }
-    
-    let rotateScale = isMobile ? 4.0 : 6.5;
-    if (total > 8) {
-      rotateScale = rotateScale * (8 / total);
-    }
-    
-    const rotate = diff * rotateScale;
-    const translateY = Math.abs(diff) * (total > 10 ? 0.8 : 1.8) + (diff * diff * (isMobile ? 0.25 : 0.45));
-    const translateX = diff * overlap;
-    
-    return {
-      x: translateX,
-      y: translateY,
-      rotate: rotate,
-      zIndex: idx,
-    };
-  };
-
   const localPlayerIdx = isMultiplayer ? myIndex : 0;
   const isYourTurn = currentPlayerIndex === localPlayerIdx;
 
@@ -1781,30 +1709,33 @@ export default function App() {
       <h1 className="sr-only">URL UNO - Web Protocol Card Game Console</h1>
 
       {/* Decorative Widescreen Gaming Console Box Container */}
-      <div className="w-full max-w-5xl h-[78vh] sm:h-[82vh] min-h-[640px] sm:min-h-[700px] md:min-h-[770px] max-h-[840px] rounded-3xl relative border-8 border-slate-900 bg-gradient-to-b from-[#29b6f6] via-[#4fc3f7] to-[#e0f7fa] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col justify-between">
-        
-        {/* Floating Cartoon Clouds Background Elements */}
-        <div className="absolute inset-0 pointer-events-none z-0">
-          <motion.div 
-            animate={{ x: [0, 400, 0] }}
-            transition={{ duration: 75, repeat: Infinity, ease: 'linear' }}
-            className="absolute top-8 left-10 w-24 h-10 bg-white/70 rounded-full blur-[1px]"
-          />
-          <motion.div 
-            animate={{ x: [0, -350, 0] }}
-            transition={{ duration: 60, repeat: Infinity, ease: 'linear' }}
-            className="absolute top-16 right-16 w-32 h-12 bg-white/60 rounded-full blur-[2px]"
-          />
-          <motion.div 
-            animate={{ x: [0, 250, 0] }}
-            transition={{ duration: 45, repeat: Infinity, ease: 'linear' }}
-            className="absolute top-36 left-1/4 w-20 h-8 bg-sky-200/50 rounded-full"
-          />
+      <div className="w-full max-w-5xl h-[78vh] sm:h-[82vh] min-h-[640px] sm:min-h-[700px] md:min-h-[770px] max-h-[840px] rounded-3xl relative border-8 border-slate-900 bg-[radial-gradient(ellipse_at_center,#1179c9_0%,#0a4f94_55%,#062a5c_100%)] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col justify-between">
 
-          {/* Lush Green Curvaceous Hills Background Overlay (mimicking the background terrain) */}
-          <div className="absolute -bottom-12 -left-20 w-80 h-48 bg-gradient-to-t from-emerald-500/80 to-teal-400/50 rounded-full blur-sm" />
-          <div className="absolute -bottom-16 -right-20 w-80 h-48 bg-gradient-to-t from-emerald-500/80 to-teal-400/50 rounded-full blur-sm" />
-        </div>
+        {/* Start menu */}
+        {gameStatus === 'setup' && !isMultiplayer && (
+          <div className="absolute inset-x-0 bottom-0 top-16 z-[38] flex flex-col items-center justify-center gap-4 p-6 bg-[radial-gradient(ellipse_at_center,#1179c9_0%,#0a4f94_55%,transparent_100%)]">
+            <p aria-hidden="true" className="text-6xl sm:text-8xl font-black italic text-white -rotate-6 drop-shadow-[4px_6px_0_rgba(0,0,0,0.6)] text-center">
+              URL <span className="text-amber-300">UNO</span>
+            </p>
+            <div className="flex gap-2 mb-4" aria-hidden="true">
+              {['bg-red-600', 'bg-blue-600', 'bg-emerald-600', 'bg-amber-400'].map((c, i) => (
+                <span key={c} className={`w-10 h-14 rounded-lg border-2 border-white shadow-lg ${c}`} style={{ transform: `rotate(${(i - 1.5) * 10}deg)` }} />
+              ))}
+            </div>
+            <button
+              onClick={() => startNewGame(botCount, botSpeedMs, customUrlsInput)}
+              className="w-64 py-4 rounded-2xl bg-slate-950 border-2 border-white/30 text-white font-black uppercase tracking-wider shadow-xl hover:scale-105 transition-transform cursor-pointer"
+            >
+              Play vs computer
+            </button>
+            <button
+              onClick={() => setIsRoomDialogOpen(true)}
+              className="w-64 py-4 rounded-2xl bg-amber-400 border-2 border-white/60 text-slate-950 font-black uppercase tracking-wider shadow-xl hover:scale-105 transition-transform cursor-pointer"
+            >
+              Play with friends
+            </button>
+          </div>
+        )}
 
         {/* ----------------- TOP CONTROLS ----------------- */}
         <div className="w-full p-3 flex justify-between items-center z-30 relative pointer-events-none">
@@ -1854,203 +1785,9 @@ export default function App() {
           </div>
         </div>
 
-        {/* ================= DYNAMIC STATUS & PROTOCOL HUD BANNER ================= */}
-        {gameStatus === 'playing' && players.length > 0 && players[currentPlayerIndex] && (
-          <div className="w-full px-4 sm:px-6 z-35 relative select-none pointer-events-none -mt-1">
-            <div className="max-w-2xl mx-auto bg-slate-900/95 border-2 border-slate-950 px-3 py-2 sm:py-2.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-md pointer-events-auto">
-              
-              {/* Turn indicator segment */}
-              <div className="flex items-center gap-2.5">
-                <div className={`w-3 h-3 rounded-full flex items-center justify-center animate-pulse ${
-                  isYourTurn 
-                    ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.6)]' 
-                    : 'bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.6)]'
-                }`}>
-                  <span className="w-1.5 h-1.5 rounded-full bg-white opacity-90" />
-                </div>
-                <div>
-                  <div className="text-[9px] uppercase font-mono tracking-widest text-slate-400 font-bold leading-none">
-                    TURN QUEUE INDICATOR
-                  </div>
-                  <div className="text-[11px] sm:text-xs font-black text-slate-150 flex items-center gap-1.5 mt-0.5 font-sans leading-none">
-                    {isYourTurn ? (
-                      <span className="text-amber-300 font-extrabold animate-pulse">
-                        👉 YOUR TURN <span className="text-[9px] font-mono font-medium text-slate-400 capitalize">(make a move!)</span>
-                      </span>
-                    ) : (
-                      <span className="text-indigo-300 font-extrabold">
-                        🤖 BOT ROUTING: <span className="text-indigo-150 underline decoration-indigo-500/30">{players[currentPlayerIndex].name}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
 
-              {/* Reverse state course segment */}
-              <div className="flex items-center gap-2 px-3 py-1 sm:py-1.5 rounded-xl bg-slate-950/65 border border-slate-800/80">
-                {gameDirection === 'counter-clockwise' ? (
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs animate-bounce">
-                      ♻️
-                    </span>
-                    <div className="leading-none">
-                      <div className="text-[8px] uppercase tracking-wider font-mono text-rose-400 font-extrabold">
-                        ⚠️ SERVER REVERSED
-                      </div>
-                      <div className="text-[9.5px] font-mono text-slate-300 font-extrabold uppercase tracking-wide mt-0.5">
-                        Counter-Clockwise Flow
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
-                      📈
-                    </span>
-                    <div className="leading-none">
-                      <div className="text-[8px] uppercase tracking-wider font-mono text-slate-400 font-extrabold">
-                        NORMAL DIRECTION
-                      </div>
-                      <div className="text-[9.5px] font-mono text-slate-300 font-extrabold uppercase tracking-wide mt-0.5">
-                        Clockwise Queue Flow
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Selected suit/card details segment */}
-              <div className="flex items-center gap-2">
-                <div className={`px-2.5 py-1 rounded-lg border ${activeProtoDetails.borderColor} ${activeProtoDetails.bgColor} flex items-center gap-2 shadow-inner`}>
-                  {/* Miniature visual card color representation */}
-                  <div className={`w-3 h-4 rounded-sm border border-slate-100/50 flex-shrink-0 relative overflow-hidden ${
-                    activeProtocol === 'https' ? 'bg-red-600 shadow-[0_0_4px_rgba(239,68,68,0.5)]' :
-                    activeProtocol === 'http' ? 'bg-blue-600 shadow-[0_0_4px_rgba(37,99,235,0.5)]' :
-                    activeProtocol === 'ftp' ? 'bg-emerald-600 shadow-[0_0_4px_rgba(16,185,129,0.5)]' :
-                    'bg-amber-400 shadow-[0_0_4px_rgba(245,158,11,0.5)]'
-                  }`}>
-                    <div className="absolute inset-[1px] border border-white/30 rounded-[1px] bg-white opacity-10" />
-                  </div>
-                  {activeProtoDetails.icon}
-                  <div className="text-left font-mono leading-none">
-                    <div className="text-[8px] uppercase tracking-wider text-slate-400 font-bold leading-none">
-                      ACTIVE ROUTING PROTOCOL
-                    </div>
-                    <span className={`text-[10.5px] font-black ${activeProtoDetails.textColor} mt-0.5 inline-block leading-none`}>
-                      {activeProtoDetails.label.toUpperCase()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-        )}
-
-        {/* ================= CENTRAL TABLE ENVIRONMENT ================= */}
-        <div 
-          style={{
-            clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)'
-          }}
-          className="absolute top-[45%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[210px] h-[210px] sm:w-[330px] sm:h-[330px] md:w-[370px] md:h-[370px] bg-gradient-to-br from-[#3e2511] via-[#1a0e05] to-[#040200] p-1 sm:p-1.5 md:p-2 shadow-[0_20px_40px_rgba(0,0,0,0.85)] z-35 select-none border border-[#1f1105]/50 flex items-center justify-center animate-fade-in"
-        >
-          {/* Beveled wood face inner edge */}
-          <div 
-            style={{
-              clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)'
-            }}
-            className="w-full h-full bg-gradient-to-tr from-[#633a19] via-[#8c5a2e] via-[#9e6a3c] to-[#4d290e] flex items-center justify-center relative p-1 sm:p-2 md:p-3 shadow-[inset_0_4px_16px_rgba(0,0,0,0.8)]"
-          >
-            {/* Center Felt Dark Inlay region */}
-            <div 
-              style={{
-                clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)'
-              }}
-              className="w-full h-full bg-gradient-to-b from-[#1b1008] via-[#110904] to-[#0d0602] border border-[#301c0a]/50 relative flex items-center justify-center p-2 shadow-[inset_0_12px_36px_rgba(0,0,0,0.9)]"
-            >
-              
-              {/* Circuit board overlay traces on dark felt */}
-              <div className="absolute inset-x-0 inset-y-0 bg-[linear-gradient(rgba(245,158,11,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(245,158,11,0.02)_1px,transparent_1px)] bg-[size:16px_16px] opacity-40 pointer-events-none" />
-              
-              {/* Wooden Inlay guidelines */}
-              <div 
-                style={{
-                  clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)'
-                }}
-                className="absolute inset-[10px] border border-dashed border-[#5e381b]/10 pointer-events-none" 
-              />
-              <div 
-                style={{
-                  clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)'
-                }}
-                className="absolute inset-[25px] border border-[#52331b]/5 pointer-events-none" 
-              />
-
-              {/* UNO brand subtle textured label */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.03] select-none rotate-[-12deg] skew-x-[-10deg]">
-                <span className="text-[70px] sm:text-[140px] font-sans font-black italic tracking-tighter text-white tracking-widest drop-shadow-[4px_4px_0px_#111]">
-                  UNO
-                </span>
-              </div>
-
-              {/* 3D Arrow Direction flow path (Clockwise / Counter-Clockwise) */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <motion.svg
-                  viewBox="0 0 200 200"
-                  className={`w-[86%] h-[86%] pointer-events-none ${
-                    gameDirection === 'clockwise' ? 'text-amber-400 drop-shadow-[0_0_10px_rgba(245,158,11,0.5)]' : 'text-rose-500 drop-shadow-[0_0_10px_rgba(244,63,94,0.5)]'
-                  }`}
-                  animate={{ rotate: gameDirection === 'clockwise' ? [0, 360] : [0, -360] }}
-                  transition={{ duration: 12, repeat: Infinity, ease: 'linear' }}
-                >
-                  {/* Orbit Track path */}
-                  <circle
-                    cx="100"
-                    cy="100"
-                    r="72"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeDasharray="4 6"
-                    className="opacity-40"
-                  />
-                  
-                  {/* Glowing Flow curved arrows */}
-                  {gameDirection === 'clockwise' ? (
-                    <g>
-                      {/* Three symmetrical glowing curved segment curves with arrowheads */}
-                      <g transform="rotate(0 100 100)">
-                        <path d="M 100 28 A 72 72 0 0 1 146 46" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
-                        <polygon points="140,37 154,45 138,53" fill="currentColor" />
-                      </g>
-                      <g transform="rotate(120 100 100)">
-                        <path d="M 100 28 A 72 72 0 0 1 146 46" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
-                        <polygon points="140,37 154,45 138,53" fill="currentColor" />
-                      </g>
-                      <g transform="rotate(240 100 100)">
-                        <path d="M 100 28 A 72 72 0 0 1 146 46" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
-                        <polygon points="140,37 154,45 138,53" fill="currentColor" />
-                      </g>
-                    </g>
-                  ) : (
-                    <g>
-                      {/* Three symmetrical glowing counter-clockwise segment curves with arrowheads */}
-                      <g transform="rotate(0 100 100)">
-                        <path d="M 100 28 A 72 72 0 0 0 54 46" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
-                        <polygon points="60,37 46,45 61,53" fill="currentColor" />
-                      </g>
-                      <g transform="rotate(120 100 100)">
-                        <path d="M 100 28 A 72 72 0 0 0 54 46" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
-                        <polygon points="60,37 46,45 61,53" fill="currentColor" />
-                      </g>
-                      <g transform="rotate(240 100 100)">
-                        <path d="M 100 28 A 72 72 0 0 0 54 46" fill="none" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
-                        <polygon points="60,37 46,45 61,53" fill="currentColor" />
-                      </g>
-                    </g>
-                  )}
-                </motion.svg>
-              </div>
+        {/* ================= CENTRAL TABLE ================= */}
+        <div className="absolute top-[45%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[200px] h-[170px] sm:w-[300px] sm:h-[220px] rounded-3xl bg-sky-400/10 border-2 border-sky-200/25 shadow-[0_0_60px_rgba(56,189,248,0.25)] z-35 flex items-center justify-center">
 
               {/* Staggered packet deal status loader overlap panel */}
               {isDealing && (
@@ -2098,8 +1835,8 @@ export default function App() {
                       </div>
                     )}
                   </button>
-                  <span className="text-[9px] font-mono text-amber-250/70 font-extrabold uppercase mt-1">
-                    DECK: {deck.length} pg
+                  <span className="text-[10px] font-bold text-white/70 mt-1">
+                    {deck.length} left
                   </span>
                 </div>
 
@@ -2123,26 +1860,23 @@ export default function App() {
                       Empty
                     </div>
                   )}
-                  {topDiscardCard && (
-                    <span className="text-[9px] font-mono text-amber-250/70 font-extrabold uppercase mt-1">
-                      SUIT: {activeProtocol.toUpperCase()}
-                    </span>
-                  )}
                 </div>
 
               </div>
 
-              {/* Dynamic Active suit status ring banner overlay */}
-              <div className={`absolute bottom-1 sm:bottom-2 px-3 py-1 rounded-full border ${activeProtoDetails.borderColor} ${activeProtoDetails.bgColor} flex items-center gap-1.5 shadow-md z-30 pointer-events-none scale-80 sm:scale-95`}>
-                {activeProtoDetails.icon}
-                <span className="text-[8px] sm:text-[10px] font-mono font-bold tracking-wider uppercase text-slate-100">
-                  ACTIVE SUIT: <span className={activeProtoDetails.textColor}>{activeProtocol.toUpperCase()}</span>
-                </span>
-              </div>
+              {/* Turn, colour and direction in one place */}
+              {gameStatus === 'playing' && players[currentPlayerIndex] && (
+                <div role="status" className="absolute -bottom-9 flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/50 border border-white/20 text-xs font-bold text-white whitespace-nowrap">
+                  <span className={isYourTurn ? 'text-amber-300' : ''}>
+                    {isYourTurn ? 'Your turn' : `${players[currentPlayerIndex].name}'s turn`}
+                  </span>
+                  <span aria-label={gameDirection}>{gameDirection === 'clockwise' ? '↻' : '↺'}</span>
+                  {activeProtoDetails.icon}
+                  <span className={activeProtoDetails.textColor}>{activeProtocol.toUpperCase()}</span>
+                </div>
+              )}
 
             </div>
-          </div>
-        </div>
 
         {/* ================= SIDES PLAYERS CARDS & AVATARS ================= */}
         {(() => {
@@ -2195,6 +1929,7 @@ export default function App() {
             // Absolute positioning depending on side, with responsive adjustments
             let containerStyle: React.CSSProperties = {};
             const isMobile = windowWidth < 640;
+            const bigBacks = !isMobile && numOpponents <= 3;
 
             if (side === 'left') {
               containerStyle = {
@@ -2242,55 +1977,25 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Profile wrapper bubble */}
-                <div className={`relative px-1 pb-1 pt-1 rounded-2xl border-4 ${
-                  isActiveTurn
-                    ? 'bg-amber-300 border-slate-900 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.65)] scale-105 z-30'
-                    : 'bg-emerald-950 border-slate-900 text-white'
-                } transition-all duration-200 flex flex-col items-center justify-center text-center shadow w-18 h-18 sm:w-20 sm:h-20`}>
-                  
-                  {/* Flashing "PLAYING" Badge */}
-                  {isActiveTurn && (
-                    <div className="absolute -top-3.5 bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 text-[6.5px] sm:text-[7.5px] font-black px-1.5 py-0.5 rounded-full border border-slate-950 shadow uppercase tracking-wider animate-bounce select-none z-30 whitespace-nowrap leading-none">
-                      PLAYING
+                {/* Opponent hand: overlapping card backs */}
+                <div className="flex justify-center">
+                  {Array.from({ length: Math.min(7, oppPlayer.cards.length) }).map((_, i) => (
+                    <div key={i} className={i ? (bigBacks ? '-ml-14' : '-ml-7') : ''}>
+                      <UnoCardComponent card={{} as UnoCard} faceDown={true} size={bigBacks ? 'sm' : 'xs'} disabled={true} />
                     </div>
-                  )}
-
-                  {/* Active pulsing ring */}
-                  {isActiveTurn && (
-                    <div className="absolute inset-[-4px] rounded-2xl border-4 border-amber-400 animate-ping opacity-75 pointer-events-none" />
-                  )}
-
-                  <span className="text-lg leading-none">{oppPlayer.avatar}</span>
-                  <span className={`text-[8.5px] sm:text-[9.5px] font-sans font-extrabold leading-none text-center px-0.5 line-clamp-2 max-w-full mt-0.5 ${
-                    isActiveTurn ? 'text-slate-950' : 'text-slate-100'
-                  }`}>
-                    {oppPlayer.name}
-                  </span>
-                  <span className={`text-[8px] font-mono font-bold px-1 rounded block mt-0.5 whitespace-nowrap leading-tight ${
-                    isActiveTurn ? 'text-amber-950 bg-slate-950/10' : 'text-emerald-100 bg-slate-900/40'
-                  }`}>
-                    {oppPlayer.cards.length} pkg
-                  </span>
-                  
-                  {/* PING warnings */}
-                  {oppPlayer.cards.length === 1 && !unoDeclared[oppPlayer.id] && (
-                    <div className="absolute -top-2.5 -right-2 bg-rose-600 text-white font-mono font-bold text-[7px] px-1 rounded animate-bounce border border-rose-400 uppercase">
-                      PING!
-                    </div>
-                  )}
+                  ))}
                 </div>
 
-                {/* Fanning packets deck */}
-                <div className="relative h-12 w-20 flex items-center justify-center">
-                  {Array.from({ length: Math.min(6, oppPlayer.cards.length) }).map((_, fanIdx) => {
-                    const style = getFanStyle(fanIdx, Math.min(6, oppPlayer.cards.length), side);
-                    return (
-                      <div key={fanIdx} className="absolute" style={style}>
-                        <UnoCardComponent card={{} as UnoCard} faceDown={true} size="xs" disabled={true} />
-                      </div>
-                    );
-                  })}
+                {/* Name tag */}
+                <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full border-2 text-[11px] font-bold whitespace-nowrap ${
+                  isActiveTurn ? 'bg-amber-300 border-white text-slate-950' : 'bg-black/40 border-white/15 text-white'
+                }`}>
+                  <span>{oppPlayer.avatar}</span>
+                  <span className="max-w-[90px] truncate">{oppPlayer.name}</span>
+                  <span className="opacity-70">{oppPlayer.cards.length}</span>
+                  {oppPlayer.cards.length === 1 && !unoDeclared[oppPlayer.id] && (
+                    <span className="bg-rose-600 text-white text-[9px] px-1 rounded">PING!</span>
+                  )}
                 </div>
               </div>
             );
@@ -2299,7 +2004,7 @@ export default function App() {
 
 
         {/* ---------- SPEAKER MUTE AUDIO BUTTON ---------- */}
-        <div className="absolute right-3 top-[32%] z-30">
+        <div className="absolute right-3 top-16 z-30">
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
             title={soundEnabled ? 'Mute Game' : 'Unmute Game'}
@@ -2322,7 +2027,7 @@ export default function App() {
             >
               <MessageSquare className="w-5 h-5 text-white animate-pulse" style={{ strokeWidth: 2.5 }} />
             </button>
-            <span className="text-[9px] font-mono font-extrabold tracking-wider uppercase text-slate-950 mt-1 select-none">
+            <span className="text-[9px] font-mono font-extrabold tracking-wider uppercase text-white mt-1 select-none">
               Chat
             </span>
           </div>
@@ -2336,7 +2041,7 @@ export default function App() {
             const isYourTurn = currentPlayerIndex === localPlayerIdx;
 
             return (
-              <div className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[440px] md:max-w-[600px] mb-0 relative group z-30">
+              <div className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[520px] md:max-w-[760px] min-w-0 mb-0 relative group z-30">
                 {/* Actively spoken quote speech bubble overlay */}
                 {activeSpeech[humanPlayerObj.id] && (
                   <div className="absolute bottom-[235px] left-1/2 -translate-x-1/2 bg-black text-white font-sans font-black text-[11px] px-3.5 py-1.5 rounded-xl shadow-xl border-2 border-slate-900 animate-bounce whitespace-nowrap z-50">
@@ -2345,62 +2050,31 @@ export default function App() {
                   </div>
                 )}
 
-                {/* State instruction header bar */}
-                <div className="absolute top-[-70px] left-1/2 -translate-x-1/2 bg-slate-950/80 border border-slate-800 rounded-full px-4 py-1.5 flex items-center gap-1.5 shadow backdrop-blur whitespace-nowrap">
-                  <span className={`w-2.5 h-2.5 rounded-full ${isYourTurn ? 'bg-emerald-500 animate-ping' : 'bg-slate-700'}`} />
-                  <span className="text-[11px] font-mono text-slate-200">
-                    {isYourTurn ? (
-                      <span className="text-emerald-400 font-extrabold uppercase">YOUR TURN: POST PACKET SUIT</span>
-                    ) : (
-                      <span className="text-slate-400 font-semibold uppercase">WAITING_ON_OPS...</span>
-                    )}
-                  </span>
-                </div>
 
-                {/* Hand fanning array viewport container: larger, bottom-aligned, compact padding to avoid layout occlusion */}
-                <div className="relative h-26 sm:h-30 w-full flex items-end justify-center z-10 select-none pb-3 sm:pb-4">
-                  {(() => {
-                    const sortedUserCards = sortUserCards(humanPlayerObj.cards || []);
-                    return sortedUserCards.map((card, idx) => {
+                {/* Hand: flat row, every card fully visible; scrolls sideways when it gets long */}
+                <div className="w-full overflow-x-auto z-10 select-none">
+                  <div className="flex w-max mx-auto gap-1.5 px-2 pt-5 pb-3">
+                    {sortUserCards(humanPlayerObj.cards || []).map((card) => {
                       const isPlayable = isYourTurn && !drawnPlayableCard && canPlayCard(card, topDiscardCard, activeProtocol) && !isDealing;
-                      const fanStyle = getHumanCardStyle(idx, sortedUserCards.length);
                       return (
                         <motion.div
-                          key={`${card.id}-${idx}`}
-                          className="absolute cursor-pointer origin-bottom hover:!z-50"
-                          style={{ zIndex: fanStyle.zIndex }}
-                          initial={{ x: 0, y: -220, rotate: 0, scale: 0.15, opacity: 0 }}
-                          animate={{ 
-                            x: fanStyle.x ?? 0, 
-                            y: fanStyle.y ?? 0, 
-                            rotate: fanStyle.rotate ?? 0, 
-                            scale: 1, 
-                            opacity: 1 
-                          }}
-                          transition={{ 
-                            type: 'spring', 
-                            stiffness: 150, 
-                            damping: 18, 
-                            delay: isDealing ? 0 : idx * 0.04 
-                          }}
+                          key={card.id}
+                          className={`flex-shrink-0 transition-[margin] ${isPlayable ? '-mt-3 mb-3' : ''}`}
+                          initial={{ y: -220, scale: 0.15, opacity: 0 }}
+                          animate={{ y: 0, scale: 1, opacity: 1 }}
+                          transition={{ type: 'spring', stiffness: 150, damping: 18 }}
                         >
-                          {/* Hover slider helper using nested wrapper styling to avoid jitter */}
-                          <div className="hover:-translate-y-8 hover:scale-[1.03] transition-all duration-200 ease-out origin-bottom">
-                            <UnoCardComponent
-                              card={card}
-                              size="hand"
-                              isPlayable={isPlayable}
-                              disabled={!isPlayable || isDealing}
-                              onClick={() => {
-                                if (isPlayable) playCardFromHand(localPlayerIdx, card.id);
-                              }}
-                            />
-                          </div>
+                          <UnoCardComponent
+                            card={card}
+                            size="hand"
+                            isPlayable={isPlayable}
+                            disabled={!isPlayable}
+                            onClick={() => playCardFromHand(localPlayerIdx, card.id)}
+                          />
                         </motion.div>
                       );
-                    });
-                  })()}
-
+                    })}
+                  </div>
                   {humanPlayerObj.cards?.length === 0 && (
                     <div className="w-48 h-20 flex items-center justify-center border border-dashed border-slate-700 rounded-xl text-slate-500 font-mono text-xs mb-3">
                       Awaiting connection...
@@ -2415,7 +2089,7 @@ export default function App() {
                     : 'bg-slate-900 border-slate-800 text-slate-100'
                 } transition-all duration-200`}>
                   <span className="font-sans font-black text-[11px] uppercase tracking-wider block">
-                    {humanPlayerObj.name} ({humanPlayerObj.cards?.length || 0} PKTS)
+                    {humanPlayerObj.name} · {humanPlayerObj.cards?.length || 0} cards
                   </span>
                 </div>
               </div>
@@ -2733,10 +2407,6 @@ export default function App() {
 
       </div>
       
-      {/* Small informative prompt indicator */}
-      <span className="text-[10px] font-mono text-slate-500 mt-2 select-none">
-        URL UNO • Web Protocols & Active Server Sockets • Designed in Morning Dawn theme
-      </span>
     </div>
   );
 }
