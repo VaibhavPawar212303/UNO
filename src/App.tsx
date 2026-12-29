@@ -160,7 +160,7 @@ const BOT_REPLIES = ['Ha! 😂', 'Thanks! 🙌', 'Just wait...', 'Not so fast! �
 const TURN_SECONDS = 30;
 const HOST_GRACE_SECONDS = 5; // then the host moves for a player whose tab is gone
 
-export default function App() {
+export default function App({ onExit }: { onExit: () => void }) {
   const [deck, setDeck] = useState<UnoCard[]>([]);
   const [discardPile, setDiscardPile] = useState<UnoCard[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -1916,6 +1916,9 @@ export default function App() {
               className="w-64 py-4 rounded-2xl bg-amber-400 border-2 border-white/60 text-slate-950 font-black uppercase tracking-wider btn-3d hover:scale-105 transition-transform cursor-pointer"
             >
               Play with friends
+            </button>
+            <button onClick={onExit} className="text-sm font-bold text-white/80 underline cursor-pointer">
+              All games
             </button>
           </div>
         )}
