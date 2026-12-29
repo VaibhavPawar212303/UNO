@@ -28,9 +28,10 @@ import {
   MessageSquareText
 } from 'lucide-react';
 
-import { Player, UnoCard, Protocol, GameLog } from './types';
-import { generateDefaultDeck, shuffleDeck, canPlayCard, parseUserUrls } from './deckGenerator';
-import { UnoCardComponent } from './components/UnoCardComponent';
+import { Player, UnoCard, CardColor, GameLog } from './types';
+import { generateDefaultDeck, shuffleDeck, canPlayCard } from './deckGenerator';
+import { WIN_SCORE, handPoints, matchOver, openingTurn, isBluff } from './rules';
+import { UnoCardComponent, cardSymbol } from './components/UnoCardComponent';
 import { GameSettingsComponent } from './components/GameSettingsComponent';
 import { GameLogsComponent } from './components/GameLogsComponent';
 import { ColorChooserDialog } from './components/ColorChooserDialog';
@@ -44,14 +45,14 @@ import { Network } from 'lucide-react';
 // Group and sort player cards by protocol (color) for better spatial organization
 const sortUserCards = (cards: UnoCard[]) => {
   if (!cards) return [];
-  const protocolOrder: Record<Protocol, number> = { https: 0, http: 1, ftp: 2, ws: 3, wild: 4 };
+  const colorOrder: Record<CardColor, number> = { red: 0, blue: 1, green: 2, yellow: 3, wild: 4 };
   const typeOrder: Record<string, number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 };
   
   return [...cards].sort((a, b) => {
-    const protoA = protocolOrder[a.protocol] ?? 99;
-    const protoB = protocolOrder[b.protocol] ?? 99;
-    if (protoA !== protoB) {
-      return protoA - protoB;
+    const colorA = colorOrder[a.color] ?? 99;
+    const colorB = colorOrder[b.color] ?? 99;
+    if (colorA !== colorB) {
+      return colorA - colorB;
     }
     
     // Within same protocol, sort by type
@@ -138,28 +139,56 @@ const synthSound = (type: 'play' | 'draw' | 'uno' | 'warn' | 'success' | 'alert'
 };
 
 const BOT_IDENTITIES = [
-  { name: 'Rushikesh', avatar: '👦', description: 'Left server gateway - high-speed routing node.' },
-  { name: 'jaydeep joshi', avatar: '🟢', description: 'Top packet proxy - stable protocol responder.' },
-  { name: 'guest055985', avatar: '🖥️', description: 'Right socket server - secure transaction pool.' },
-  { name: 'LoadBalancer', avatar: '🎛️', description: 'Traffic orchestrator - load distributing node.' },
-  { name: 'NginxEdge', avatar: '⚙️', description: 'Edge proxy - raw static throughput.' },
-  { name: 'RedisNode', avatar: '🟥', description: 'In-memory socket state - rapid key value.' },
-  { name: 'CloudRun', avatar: '☁️', description: 'Serverless container - ephemeral compute.' },
-  { name: 'SpannerDB', avatar: '🧱', description: 'Spanning database - horizontal shard leader.' },
-  { name: 'WebRTCPeer', avatar: '📡', description: 'Real-time media tunnel - P2P stream.' },
+  { name: 'Rushikesh', avatar: '👦' },
+  { name: 'jaydeep joshi', avatar: '🟢' },
+  { name: 'guest055985', avatar: '🖥️' },
+  { name: 'Priya', avatar: '👩' },
+  { name: 'Amit', avatar: '🧔' },
+  { name: 'Sneha', avatar: '👧' },
+  { name: 'Rahul', avatar: '🧑' },
+  { name: 'Neha', avatar: '👱' },
+  { name: 'Sagar', avatar: '😎' },
 ];
 
 // The first human still in the room hosts it: runs the bots, the timer and relaunches
 const hostIdOf = (list: Player[]) => list.find((p) => !p.isBot)?.id;
+
+const QUICK_MESSAGES = ['Hurry up! ⏰', 'Nice one! 👏', 'Oh no! 😭', 'Take that! 🔥', 'Good luck! 🍀', 'Well played! 🤝'];
+const BOT_REPLIES = ['Ha! 😂', 'Thanks! 🙌', 'Just wait...', 'Not so fast! 😏', 'Oops!'];
 
 export default function App() {
   const [deck, setDeck] = useState<UnoCard[]>([]);
   const [discardPile, setDiscardPile] = useState<UnoCard[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState<number>(0);
+  const [pendingDraw, setPendingDraw] = useState<number>(0); // cards waiting from stacked +2 / +4
+  const pendingDrawRef = useRef(0);
+  const updatePendingDraw = (n: number) => {
+    pendingDrawRef.current = n;
+    setPendingDraw(n);
+  };
+  const [challenge, setChallenge] = useState<{ by: string; bluff: boolean } | null>(null); // open Wild +4 challenge
+  const challengeRef = useRef<{ by: string; bluff: boolean } | null>(null);
+  const updateChallenge = (c: { by: string; bluff: boolean } | null) => {
+    challengeRef.current = c;
+    setChallenge(c);
+  };
+  const [unoTarget, setUnoTarget] = useState<string | null>(null); // can be caught until the next player acts
+  const unoTargetRef = useRef<string | null>(null);
+  const updateUnoTarget = (id: string | null) => {
+    unoTargetRef.current = id;
+    setUnoTarget(id);
+  };
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const scoresRef = useRef<Record<string, number>>({});
+  const updateScores = (next: Record<string, number>) => {
+    scoresRef.current = next;
+    setScores(next);
+  };
+  const [popupCardId, setPopupCardId] = useState<string>('');
   const [turnCounter, setTurnCounter] = useState<number>(0);
   const [gameDirection, setGameDirection] = useState<'clockwise' | 'counter-clockwise'>('clockwise');
-  const [activeProtocol, setActiveProtocol] = useState<Protocol>('https');
+  const [activeColor, setActiveColor] = useState<CardColor>('red');
   const [gameStatus, setGameStatus] = useState<'setup' | 'playing' | 'game-over'>('setup');
   const [isDealing, setIsDealing] = useState<boolean>(false);
   const [winner, setWinner] = useState<string | null>(null);
@@ -167,7 +196,6 @@ export default function App() {
   // Custom configurations
   const [botCount, setBotCount] = useState<number>(3);
   const [botSpeedMs, setBotSpeedMs] = useState<number>(1800);
-  const [customUrlsInput, setCustomUrlsInput] = useState<string>('');
   
   // Game states
   const [unoDeclared, setUnoDeclared] = useState<{ [playerId: string]: boolean }>({});
@@ -244,7 +272,7 @@ export default function App() {
             localStorage.setItem('url_uno_active_room_id', pendingRoomId);
             const nextUrl = window.location.pathname + `?room=${pendingRoomId}`;
             window.history.replaceState(null, '', nextUrl);
-            addLog('success', `[SYSTEM] Reconnected to active Room ${pendingRoomId} successfully.`);
+            addLog('success', `Rejoined room ${pendingRoomId}`);
           } else if (data.status === 'setup' && activePlayers.length < 10) {
             const guestPlayer: Player = {
               id: myPlayerId,
@@ -264,7 +292,7 @@ export default function App() {
                 id: `log-${Math.random().toString(36).substring(2, 9)}`,
                 timestamp: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `[JOIN] Player ${enteredName} auto-reconnected on seat ${assignedIndex}.`
+                message: `${enteredName} joined`
               }
             ];
 
@@ -349,7 +377,7 @@ export default function App() {
             const nextUrl = window.location.pathname + `?room=${targetRoomId}`;
             window.history.replaceState(null, '', nextUrl);
             
-            addLog('success', `[SYSTEM] Reconnected to active Room ${targetRoomId} successfully.`);
+            addLog('success', `Rejoined room ${targetRoomId}`);
           } else {
             if (data.status === 'setup' && activePlayers.length < 10) {
               const guestPlayer: Player = {
@@ -370,7 +398,7 @@ export default function App() {
                   id: `log-${Math.random().toString(36).substring(2, 9)}`,
                   timestamp: new Date().toLocaleTimeString(),
                   type: 'info',
-                  message: `[JOIN] Player ${name} auto-reconnected on seat ${assignedIndex}.`
+                  message: `${name} joined`
                 }
               ];
 
@@ -438,8 +466,8 @@ export default function App() {
   const deckRef = useRef<UnoCard[]>(deck);
   deckRef.current = deck;
 
-  const activeProtocolRef = useRef<Protocol>(activeProtocol);
-  activeProtocolRef.current = activeProtocol;
+  const activeColorRef = useRef<CardColor>(activeColor);
+  activeColorRef.current = activeColor;
 
   const gameDirectionRef = useRef<'clockwise' | 'counter-clockwise'>(gameDirection);
   gameDirectionRef.current = gameDirection;
@@ -502,6 +530,10 @@ export default function App() {
         setCurrentPlayerIndex(data.currentPlayerIndex);
         currentPlayerIndexRef.current = data.currentPlayerIndex;
       }
+      updatePendingDraw(data.pendingDraw ?? 0);
+      updateChallenge(data.challenge ?? null);
+      updateUnoTarget(data.unoTarget ?? null);
+      updateScores(data.scores ?? {});
       if (data.discardPile) {
         setDiscardPile(data.discardPile);
         discardPileRef.current = data.discardPile;
@@ -514,9 +546,9 @@ export default function App() {
         setGameDirection(data.gameDirection);
         gameDirectionRef.current = data.gameDirection;
       }
-      if (data.activeProtocol) {
-        setActiveProtocol(data.activeProtocol);
-        activeProtocolRef.current = data.activeProtocol;
+      if (data.activeColor) {
+        setActiveColor(data.activeColor);
+        activeColorRef.current = data.activeColor;
       }
       if (data.status) {
         setGameStatus(data.status);
@@ -541,9 +573,6 @@ export default function App() {
       }
       if (data.botSpeedMs !== undefined) {
         setBotSpeedMs(data.botSpeedMs);
-      }
-      if (data.customUrlsInput !== undefined) {
-        setCustomUrlsInput(data.customUrlsInput);
       }
       if (data.speechBubbles) {
         setActiveSpeech(data.speechBubbles);
@@ -573,6 +602,10 @@ export default function App() {
     updatePlayers(roster);
     updateDeck([]);
     updateDiscardPile([]);
+    updatePendingDraw(0);
+    updateChallenge(null);
+    updateUnoTarget(null);
+    updateScores({});
     setWinner(null);
     setUnoDeclared({});
     setDrawnPlayableCard(null);
@@ -607,7 +640,7 @@ export default function App() {
       discardPile: [],
       deck: [],
       gameDirection: 'clockwise',
-      activeProtocol: 'https',
+      activeColor: 'red',
       winnerId: null,
       unoDeclared: {},
       timeLimitMinutes: timeLimitMin,
@@ -616,12 +649,12 @@ export default function App() {
         id: `log-${Math.random().toString(36).substring(2, 9)}`,
         timestamp: new Date().toLocaleTimeString(),
         type: 'system',
-        message: `[ROOM] Private Room ${generatedRoomId} instantiated by Host: ${userName}. Timeout limit: ${timeLimitMin === 0 ? 'Unlimited' : `${timeLimitMin} min`}.`
+        message: `${userName} created room ${generatedRoomId}`
       }],
       botSpeedMs: speed,
       botCount: totalPlayersCount,
       fillWithBots: fillWithBots,
-      customUrlsInput: customUrlsInput || '',
+      pendingDraw: 0,
       updatedAt: new Date().toISOString()
     };
 
@@ -639,7 +672,7 @@ export default function App() {
         const nextUrl = window.location.pathname + `?room=${generatedRoomId}`;
         window.history.replaceState(null, '', nextUrl);
       }
-      addLog('success', `[SYSTEM] Private Room ${generatedRoomId} instantiated!`);
+      addLog('success', `Room ${generatedRoomId} created`);
       playSound('success');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `rooms/${generatedRoomId}`);
@@ -654,19 +687,19 @@ export default function App() {
       const roomRef = doc(db, 'rooms', cleanedRoomId);
       const docSnapshot = await getDoc(roomRef);
       if (!docSnapshot.exists()) {
-        alert('Room not found! Verify code exists on centralized Firestore database.');
+        alert('Room not found. Check the code and try again.');
         return;
       }
 
       const data = docSnapshot.data();
       if (data.status !== 'setup') {
-        alert('Active play-session started! Room can no longer accept socket connection.');
+        alert('That game has already started.');
         return;
       }
 
       const activePlayers = data.players || [];
       if (activePlayers.length >= 10) {
-        alert('Target server cluster full! Connection limits capped at 10 users.');
+        alert('That room is full (10 players).');
         return;
       }
 
@@ -695,7 +728,7 @@ export default function App() {
           id: `log-${Math.random().toString(36).substring(2, 9)}`,
           timestamp: new Date().toLocaleTimeString(),
           type: 'info',
-          message: `[JOIN] Player ${userName} connected as client socket on seat ${assignedIndex}.`
+          message: `${userName} joined`
         }
       ];
 
@@ -741,11 +774,11 @@ export default function App() {
           const identity = BOT_IDENTITIES[i % BOT_IDENTITIES.length];
           activePlayers.push({
             id: `bot-${i}-${Math.random().toString(36).substring(2, 6)}`,
-            name: `CPU_${identity.name}`,
+            name: `${identity.name} (CPU)`,
             isBot: true,
             cards: [],
             avatar: identity.avatar,
-            statusMsg: 'Initializing server protocols...',
+            statusMsg: 'Ready',
             analytics: { cardsPlayed: 0, cardsDrawn: 0, skipsReceived: 0 },
           });
         }
@@ -756,28 +789,7 @@ export default function App() {
         return;
       }
 
-      // Base protocol compilation
-      let loadedDeck: UnoCard[] = [];
-      const urlsText = data.customUrlsInput;
-      if (urlsText && urlsText.trim().length > 0) {
-        const parsed = parseUserUrls(urlsText);
-        if (parsed.length >= 20) {
-          loadedDeck = shuffleDeck(parsed);
-          while (loadedDeck.length < 50) {
-            const duplicated = shuffleDeck(parsed).map((c) => ({
-              ...c,
-              id: `card-${Math.random().toString(36).substring(2, 11)}`,
-            }));
-            loadedDeck = [...loadedDeck, ...duplicated];
-          }
-        } else {
-          const defaults = generateDefaultDeck();
-          const customParsed = parseUserUrls(urlsText);
-          loadedDeck = shuffleDeck([...customParsed, ...defaults]);
-        }
-      } else {
-        loadedDeck = shuffleDeck(generateDefaultDeck());
-      }
+      const loadedDeck = shuffleDeck(generateDefaultDeck());
 
       // Deal cards
       const currentDeck = [...loadedDeck];
@@ -785,12 +797,8 @@ export default function App() {
         player.cards = currentDeck.splice(0, 7);
       });
 
-      let startCardIndex = 0;
-      while (startCardIndex < currentDeck.length && currentDeck[startCardIndex].protocol === 'wild') {
-        startCardIndex++;
-      }
-      if (startCardIndex >= currentDeck.length) startCardIndex = 0;
-      const startCard = currentDeck.splice(startCardIndex, 1)[0];
+      const startCard = currentDeck.splice(currentDeck.findIndex((c) => c.type !== 'wild4'), 1)[0];
+      const opening = openingTurn(startCard, activePlayers.length);
 
       const initialLogs = data.logs || [];
       const playLogs = [
@@ -799,13 +807,13 @@ export default function App() {
           id: `log-${Math.random().toString(36).substring(2, 9)}`,
           timestamp: new Date().toLocaleTimeString(),
           type: 'system',
-          message: `[LAUNCH] Host transmitted startup signal. Deployed ${activePlayers.length} connection terminals.`
+          message: `Game started with ${activePlayers.length} players`
         },
         {
           id: `log-${Math.random().toString(36).substring(2, 9)}`,
           timestamp: new Date().toLocaleTimeString(),
           type: 'info',
-          message: `[PORT 8080] First starting packet: ${startCard.url}. Active suit: ${startCard.protocol.toUpperCase()}`
+          message: `First card: ${startCard.color} ${startCard.value}`
         }
       ];
 
@@ -814,9 +822,10 @@ export default function App() {
         players: activePlayers,
         deck: currentDeck,
         discardPile: [startCard],
-        currentPlayerIndex: 0,
-        gameDirection: 'clockwise',
-        activeProtocol: startCard.protocol,
+        ...opening,
+        challenge: null,
+        unoTarget: null,
+        scores: data.status === 'game-over' && !matchOver(data.scores ?? {}) ? data.scores : {},
         winnerId: null,
         unoDeclared: {},
         gameStartedAt: new Date().toISOString(),
@@ -845,7 +854,7 @@ export default function App() {
       const cleanUrl = window.location.pathname;
       window.history.replaceState(null, '', cleanUrl);
     }
-    addLog('warn', `[SYSTEM] Disconnected raw socket links. Resumed sandboxed offline CPU terminal.`);
+    addLog('warn', 'You left the room');
 
     if (!leavingRoomId) return;
     try {
@@ -892,9 +901,9 @@ export default function App() {
     setTurnCounter((prev) => prev + 1);
   };
 
-  const updateActiveProtocol = (newProto: Protocol) => {
-    activeProtocolRef.current = newProto;
-    setActiveProtocol(newProto);
+  const updateActiveColor = (newProto: CardColor) => {
+    activeColorRef.current = newProto;
+    setActiveColor(newProto);
   };
 
   const updateGameDirection = (newDir: 'clockwise' | 'counter-clockwise') => {
@@ -925,51 +934,23 @@ export default function App() {
   };
 
   // Start a fresh deployment
-  const startNewGame = (botsToLoad: number, speed: number, urlsText?: string) => {
+  const startNewGame = (botsToLoad: number, speed: number, keepScores = false) => {
     if (botTimerRef.current) {
       clearTimeout(botTimerRef.current);
     }
 
     if (dealTimerRef.current) clearInterval(dealTimerRef.current);
 
-    let loadedDeck: UnoCard[] = [];
-    let logsStarted: string[] = [];
-
-    // Protocol builder selection
-    if (urlsText && urlsText.trim().length > 0) {
-      const parsed = parseUserUrls(urlsText);
-      if (parsed.length >= 20) {
-        // Shuffle and inflate deck if user didn't enter too many, to have enough cards
-        loadedDeck = shuffleDeck(parsed);
-        // If deck is still too small, duplicate to make playable
-        while (loadedDeck.length < 50) {
-          const duplicated = shuffleDeck(parsed).map((c) => ({
-            ...c,
-            id: `card-${Math.random().toString(36).substring(2, 11)}`,
-          }));
-          loadedDeck = [...loadedDeck, ...duplicated];
-        }
-        logsStarted.push(`[INFO] Custom URL Sandbox deployed. Compiled ${parsed.length} base endpoints into ${loadedDeck.length} packets.`);
-      } else {
-        // Fallback or mix if custom URLs are too sparse
-        const defaults = generateDefaultDeck();
-        const customParsed = parseUserUrls(urlsText);
-        loadedDeck = shuffleDeck([...customParsed, ...defaults]);
-        logsStarted.push(`[WARN] Custom URLs count (${customParsed.length}) below margin threshold (20). Injected legacy protocol modules to fill deck.`);
-      }
-    } else {
-      loadedDeck = shuffleDeck(generateDefaultDeck());
-      logsStarted.push(`[INFO] Server cluster configured. Deployed default 108 URL packets spanning HTTPS, HTTP, FTP, and WS protocols.`);
-    }
+    const loadedDeck = shuffleDeck(generateDefaultDeck());
 
     // Initialize players
     const humanPlayer: Player = {
       id: 'human',
-      name: localStorage.getItem('url_uno_player_name') || userName || 'Guest Client',
+      name: localStorage.getItem('url_uno_player_name') || userName || 'Guest',
       isBot: false,
       cards: [],
       avatar: localStorage.getItem('url_uno_player_avatar') || userAvatar || '💻',
-      statusMsg: 'Awaiting connection...',
+      statusMsg: 'Ready',
       analytics: { cardsPlayed: 0, cardsDrawn: 0, skipsReceived: 0 },
     };
 
@@ -982,7 +963,7 @@ export default function App() {
         isBot: true,
         cards: [],
         avatar: identity.avatar,
-        statusMsg: 'Syncing server protocols...',
+        statusMsg: 'Ready',
         analytics: { cardsPlayed: 0, cardsDrawn: 0, skipsReceived: 0 },
       });
     }
@@ -995,25 +976,19 @@ export default function App() {
       statusMsg: 'Awaiting hand... ⏳',
     }));
 
-    // Pick first starting card that is not a wild card
-    let startCardIndex = 0;
-    while (startCardIndex < currentDeck.length && currentDeck[startCardIndex].protocol === 'wild') {
-      startCardIndex++;
-    }
-
-    // In case drawing fails
-    if (startCardIndex >= currentDeck.length) {
-      startCardIndex = 0;
-    }
-
-    const startCard = currentDeck.splice(startCardIndex, 1)[0];
+    const startCard = currentDeck.splice(currentDeck.findIndex((c) => c.type !== 'wild4'), 1)[0];
+    const opening = openingTurn(startCard, initialPlayers.length);
     
     updateDeck(currentDeck);
     updateDiscardPile([startCard]);
     updatePlayers(initialPlayers);
-    updateCurrentPlayerIndex(0);
-    updateGameDirection('clockwise');
-    updateActiveProtocol(startCard.protocol);
+    updateCurrentPlayerIndex(opening.currentPlayerIndex);
+    updatePendingDraw(opening.pendingDraw);
+    updateGameDirection(opening.gameDirection);
+    updateActiveColor(opening.activeColor);
+    updateChallenge(null);
+    updateUnoTarget(null);
+    if (!keepScores) updateScores({});
     setGameStatus('playing');
     setWinner(null);
     setUnoDeclared({});
@@ -1028,13 +1003,12 @@ export default function App() {
 
     // Initial Logs
     setLogs([]);
-    logsStarted.forEach((msg) => addLog('system', msg));
-    addLog('info', `[PORT 8080] First starting packet: ${startCard.url}. Active routing suit: ${startCard.protocol.toUpperCase()}`);
+    addLog('info', `First card: ${startCard.color} ${startCard.value}`);
     playSound('success');
 
     // EXQUISITE CARD SHUFFLING & ROUND-ROBIN DISTRIBUTION PIPELINE
     setIsDealing(true);
-    addLog('system', `[SHUFFLER] Mixing security matrices... Starting staggered protocol packet deal.`);
+    addLog('system', 'Dealing cards...');
 
     const cardsToDeal: { playerIdx: number; card: UnoCard }[] = [];
     // Deal 7 cards per player in round-robin fashion (Player 0, Player 1, Player 2, Player 3, Player 0, ...)
@@ -1054,7 +1028,7 @@ export default function App() {
         clearInterval(dealTimer);
         setIsDealing(false);
         updateDeck(currentDeck); // final deck sync
-        addLog('success', `[SYSTEM] Port connection established! All hand matrices fully distributed. Ready for operations.`);
+        addLog('success', 'Cards dealt. Game on!');
         return;
       }
 
@@ -1067,7 +1041,7 @@ export default function App() {
             return {
               ...p,
               cards: [...p.cards, card],
-              statusMsg: `Buffered packet ${card.protocol.toUpperCase()} • ${card.value}`,
+              statusMsg: 'Getting cards...',
             };
           }
           return p;
@@ -1079,6 +1053,14 @@ export default function App() {
 
       currentStep++;
     }, 150); // 150ms delay per packet deal
+  };
+
+  // The round winner scores the cards left in the other hands
+  const scoreRound = (winnerId: string) => {
+    const points = handPoints(playersRef.current.filter((p) => p.id !== winnerId).flatMap((p) => p.cards));
+    const next = { ...scoresRef.current, [winnerId]: (scoresRef.current[winnerId] ?? 0) + points };
+    updateScores(next);
+    return next;
   };
 
   const handleTimeoutGameOver = async () => {
@@ -1097,8 +1079,9 @@ export default function App() {
       }
     });
 
-    const msg = `[DEPLOYED] 🏆 Time Limit Exceeded! ${bestPlayer.name} has been declared winner with fewest remaining packets (${minCards} PKTS)!`;
+    const msg = `🏆 Time up! ${bestPlayer.name} wins with the fewest cards (${minCards}).`;
     addLog('success', msg);
+    const nextScores = scoreRound(bestPlayer.id);
     setWinner(bestPlayer.id);
     setGameStatus('game-over');
     playSound('success');
@@ -1113,6 +1096,7 @@ export default function App() {
       
       writeRoomSync({
         winnerId: bestPlayer.id,
+        scores: nextScores,
         status: 'game-over',
         logs: [...logsRef.current, nextLogItem]
       });
@@ -1178,6 +1162,16 @@ export default function App() {
     }
   };
 
+  const sendChat = (text: string) => {
+    if (!text) return;
+    triggerSpeech(players[isMultiplayer ? myIndex : 0]?.id ?? 'human', text);
+    setIsChatOpen(false);
+    // A computer player answers
+    const bots = players.filter((p) => p.isBot);
+    const bot = bots[Math.floor(Math.random() * bots.length)];
+    if (bot) setTimeout(() => triggerSpeech(bot.id, BOT_REPLIES[Math.floor(Math.random() * BOT_REPLIES.length)]), 1200);
+  };
+
   // Stop any pending bot move on unmount
   useEffect(() => {
     return () => {
@@ -1203,11 +1197,11 @@ export default function App() {
         const recycledCards = shuffleDeck(discarded);
         currentDeck = [...currentDeck, ...recycledCards];
         discarded = [topDiscardCard];
-        addLog('warn', `[SYSTEM] Deck buffer empty! Recycled ${recycledCards.length} played packets from gateway cache.`);
+        addLog('warn', `Reshuffled ${recycledCards.length} played cards into the draw pile`);
       }
       if (currentDeck.length < count) {
         currentDeck = [...currentDeck, ...shuffleDeck(generateDefaultDeck())];
-        addLog('warn', `[SYSTEM] Deck buffer low! Provisioned fallback routing packets.`);
+        addLog('warn', 'Added a new deck to the draw pile');
       }
     }
 
@@ -1234,6 +1228,14 @@ export default function App() {
 
     updatePlayers(updatedPlayers);
 
+    const drawerId = updatedPlayers[playerIndex]?.id;
+    if (drawerId && unoDeclaredRef.current[drawerId]) {
+      const { [drawerId]: _, ...others } = unoDeclaredRef.current;
+      unoDeclaredRef.current = others;
+      setUnoDeclared(others);
+      writeRoomSync({ unoDeclared: others });
+    }
+
     // Multiplayer Cloud Sync
     if (isMultiplayerRef.current && !skipCloudSync) {
       writeRoomSync({
@@ -1257,63 +1259,77 @@ export default function App() {
     if (userCards.length <= 2) {
       const updatedUno = { ...unoDeclared, [activeUser.id]: true };
       setUnoDeclared(updatedUno);
-      const detailMsg = `[INFO] ${activeUser.name} declared UNO! Host socket ping verified.`;
+      const detailMsg = `${activeUser.name} called UNO!`;
       addLog('success', detailMsg);
+      const stillTarget = unoTargetRef.current === activeUser.id ? null : unoTargetRef.current;
+      updateUnoTarget(stillTarget);
       playSound('uno');
+      triggerSpeech(activeUser.id, 'UNO! ☝️');
 
       if (isMultiplayerRef.current) {
         writeRoomSync({
           unoDeclared: updatedUno,
+          unoTarget: stillTarget,
           logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'success', message: detailMsg }]
         });
       }
     } else {
-      addLog('danger', `[FAIL] Penalty! Triggering mock headers too early. Hand still hosts ${userCards.length} packets.`);
+      addLog('danger', `Too early to call UNO: you have ${userCards.length} cards`);
       playSound('warn');
     }
   };
 
-  // Interactive firewall audit to catch lies (CATCH!)
-  const handleCatchUnoLiar = () => {
-    let caughtLiar = false;
-    let nextUnoDeclared = { ...unoDeclared };
-    const me = isMultiplayerRef.current ? myIndexRef.current : 0;
-
-    players.forEach((player, idx) => {
-      // Human/User caught an opponent/bot with 1 card who neglected to declare UNO
-      if (idx !== me && player.cards.length === 1 && !unoDeclared[player.id]) {
-        caughtLiar = true;
-        const alertMsg = `[FIREWALL ALERT] Player caught Server ${player.name} leaking open sockets! Injecting 2 packet drops.`;
-        addLog('danger', alertMsg);
-        
-        // Penalize the liar
-        drawCardForPlayer(idx, 2, true);
-        
-        // Reset declaration status
-        nextUnoDeclared[player.id] = true;
-        setUnoDeclared(nextUnoDeclared);
-        playSound('alert');
-
-        if (isMultiplayerRef.current) {
-          writeRoomSync({
-            deck: deckRef.current,
-            discardPile: discardPileRef.current,
-            players: playersRef.current,
-            unoDeclared: nextUnoDeclared,
-            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'danger', message: alertMsg }]
-          });
-        }
-      }
+  // Whoever forgot to call UNO draws 2, if caught before the next player acts
+  const catchUno = () => {
+    const targetIndex = playersRef.current.findIndex((p) => p.id === unoTargetRef.current);
+    updateUnoTarget(null);
+    if (targetIndex === -1 || playersRef.current[targetIndex].cards.length !== 1) return;
+    const message = `${playersRef.current[targetIndex].name} forgot to call UNO and draws 2`;
+    addLog('danger', message);
+    drawCardForPlayer(targetIndex, 2, true);
+    playSound('alert');
+    writeRoomSync({
+      deck: deckRef.current,
+      discardPile: discardPileRef.current,
+      players: playersRef.current,
+      unoTarget: null,
+      logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'danger', message }],
     });
+  };
 
-    if (!caughtLiar) {
-      addLog('warn', `[SYSTEM REPORT] Firewall scan successful: All servers authenticated. No missing packets located.`);
-      playSound('warn');
+  // Challenge the last Wild +4. Returns true if it was a bluff, so the challenger still has the turn.
+  const challengeWildFour = (challengerIndex: number) => {
+    const open = challengeRef.current;
+    if (!open) return false;
+    updateChallenge(null);
+    const offenderIndex = playersRef.current.findIndex((p) => p.id === open.by);
+    const challenger = playersRef.current[challengerIndex]?.name;
+    const offender = playersRef.current[offenderIndex]?.name;
+    const message = open.bluff
+      ? `${challenger} challenged: ${offender} was bluffing and draws 4`
+      : `${challenger} challenged and lost: the +4 was legal`;
+    addLog('warn', message);
+    triggerSpeech(playersRef.current[challengerIndex].id, open.bluff ? 'Bluff caught! 😏' : 'Oh no! 😭');
+
+    if (!open.bluff) {
+      takePenalty(challengerIndex, 2);
+      return false;
     }
+    drawCardForPlayer(offenderIndex, 4, true);
+    updatePendingDraw(Math.max(0, pendingDrawRef.current - 4));
+    writeRoomSync({
+      deck: deckRef.current,
+      discardPile: discardPileRef.current,
+      players: playersRef.current,
+      pendingDraw: pendingDrawRef.current,
+      challenge: null,
+      logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'warn', message }],
+    });
+    return true;
   };
 
   // Execution card playing trigger
-  const playCardFromHand = (playerIndex: number, cardId: string, chosenProtocol?: Exclude<Protocol, 'wild'>) => {
+  const playCardFromHand = (playerIndex: number, cardId: string, chosenColor?: Exclude<CardColor, 'wild'>) => {
     const localPlayerIdx = isMultiplayerRef.current ? myIndexRef.current : 0;
     const activePlayer = playersRef.current[playerIndex];
     if (!activePlayer || currentPlayerIndexRef.current !== playerIndex) return;
@@ -1321,7 +1337,7 @@ export default function App() {
     const cardIndex = activePlayer.cards.findIndex((c) => c.id === cardId);
     if (cardIndex === -1) {
       if (activePlayer.isBot) {
-        addLog('warn', `[RECOVERY] Server ${activePlayer.name} packet not found in hand buffers. Recovering routing queue.`);
+        addLog('warn', `${activePlayer.name} skipped a turn`);
         const nextIndex = getNextTurnIndex(gameDirectionRef.current, playerIndex, playersRef.current.length);
         updateCurrentPlayerIndex(nextIndex);
       }
@@ -1332,25 +1348,27 @@ export default function App() {
     const topCard = discardPileRef.current[discardPileRef.current.length - 1];
 
     // Card matching guard (just safety, human is visually guarded)
-    if (playerIndex === localPlayerIdx && !canPlayCard(cardToPlay, topCard, activeProtocolRef.current) && !drawnPlayableCard) {
-      addLog('danger', `[BLOCKED] Cannot route packet ${cardToPlay.url}. Conflicts with active protocol ${activeProtocolRef.current.toUpperCase()}`);
+    if (playerIndex === localPlayerIdx && !canPlayCard(cardToPlay, topCard, activeColorRef.current, pendingDrawRef.current) && !drawnPlayableCard) {
+      addLog('danger', 'That card cannot be played now');
       playSound('warn');
       return;
     }
 
-    // If wild, +2, or +4 needs protocol choosing (and we haven't selected yet)
-    const deservesChooser = cardToPlay.protocol === 'wild' || cardToPlay.type === 'draw2' || cardToPlay.type === 'wild4';
-    if (deservesChooser && !chosenProtocol) {
+    // Wild cards need a color choice
+    const deservesChooser = cardToPlay.color === 'wild';
+    if (deservesChooser && !chosenColor) {
       if (playerIndex === localPlayerIdx) {
-        // Human played a wild, +2, or +4 - open color selector dialog
+        // Open the color chooser
         setPendingWildCard({ card: cardToPlay, index: playerIndex });
         setIsColorChooserOpen(true);
         return;
       } else {
-        // Bot played a wild, +2, or +4 - choose protocol bot has the most of
-        chosenProtocol = selectBotProtocol(activePlayer);
+        // Computer picks the color it holds most
+        chosenColor = selectBotColor(activePlayer);
       }
     }
+
+    const bluff = cardToPlay.type === 'wild4' && isBluff(activePlayer.cards.filter((c) => c.id !== cardId), topCard, activeColorRef.current, pendingDrawRef.current);
 
     // Proceeding to place card in the pile
     updateDiscardPile([...discardPileRef.current, cardToPlay]);
@@ -1366,7 +1384,7 @@ export default function App() {
         return {
           ...p,
           cards: nextHand,
-          statusMsg: `Routed ${cardToPlay.type === 'number' ? 'value ' + cardToPlay.value : cardToPlay.type.toUpperCase()}`,
+          statusMsg: 'Played a card',
           analytics: {
             ...p.analytics,
             cardsPlayed: p.analytics.cardsPlayed + 1,
@@ -1381,15 +1399,22 @@ export default function App() {
 
     playSound('play');
 
-    // Reset target UNO warning state if card count remains larger than 1
+    // A call made just before playing the next-to-last card still counts
     const nextUnoDeclared = { ...unoDeclaredRef.current };
-    delete nextUnoDeclared[activePlayer.id];
+    if (nextHand.length !== 1) delete nextUnoDeclared[activePlayer.id];
     setUnoDeclared(nextUnoDeclared);
 
     // Check Win condition instantly
     if (nextHand.length === 0) {
-      addLog('success', `[DEPLOYED] 🏆 ${activePlayer.name} has transmitted all packets and closed socket connection! Status: WINNER`);
+      addLog('success', `🏆 ${activePlayer.name} wins!`);
+      // A final +2 / +4 is still drawn by the next player and counts towards the score
+      const owed = pendingDrawRef.current + (cardToPlay.type === 'draw2' ? 2 : cardToPlay.type === 'wild4' ? 4 : 0);
+      if (owed > 0) drawCardForPlayer(getNextTurnIndex(gameDirectionRef.current, playerIndex, playersRef.current.length), owed, true);
+      const nextScores = scoreRound(activePlayer.id);
+      updateChallenge(null);
+      updateUnoTarget(null);
       setWinner(activePlayer.id);
+      updatePendingDraw(0);
       setGameStatus('game-over');
       playSound('success');
       writeRoomSync({
@@ -1397,24 +1422,18 @@ export default function App() {
         discardPile: discardPileRef.current,
         players: playersRef.current,
         winnerId: activePlayer.id,
+        scores: nextScores,
+        pendingDraw: 0,
+        challenge: null,
+        unoTarget: null,
         status: 'game-over',
       });
       return;
     }
 
     // Print logs of plays
-    let labelInfo = `${activePlayer.name} requested POST against ${cardToPlay.url}`;
-    if (cardToPlay.type === 'skip') {
-      labelInfo = `🚫 ${activePlayer.name} deployed 404 Skip on top of ${cardToPlay.domain}. Next gateway cluster skipped!`;
-    } else if (cardToPlay.type === 'reverse') {
-      labelInfo = `♻️ ${activePlayer.name} loaded 302 Redirect. Server routing queues have reversed course!`;
-    } else if (cardToPlay.type === 'draw2') {
-      labelInfo = `⚠️ ${activePlayer.name} injected 502 Bad Gateway! Overloading next receiver node with +2 payload. Target routing changed to ${chosenProtocol?.toUpperCase() || cardToPlay.protocol.toUpperCase()}.`;
-    } else if (cardToPlay.type === 'wild') {
-      labelInfo = `🌐 ${activePlayer.name} triggered DNS REWRITE card to point at ${chosenProtocol?.toUpperCase()}: ${cardToPlay.url}`;
-    } else if (cardToPlay.type === 'wild4') {
-      labelInfo = `🔥 DDoS ATTACK! ${activePlayer.name} activated ping-flood! Changes route to ${chosenProtocol?.toUpperCase()} and loads +4 payloads.`;
-    }
+    const played = cardToPlay.color === 'wild' ? `${cardToPlay.type === 'wild4' ? 'Wild +4' : 'Wild'} (${chosenColor})` : `${cardToPlay.color} ${cardToPlay.value}`;
+    const labelInfo = `${activePlayer.name} played ${played}`;
     
     // Log play
     addLog('info', labelInfo);
@@ -1422,13 +1441,14 @@ export default function App() {
     // Apply special actions and compute who plays next
     let nextIndex = getNextTurnIndex(gameDirectionRef.current, playerIndex, playersRef.current.length);
     let nextDirection = gameDirectionRef.current;
-    let nextProtocol = (cardToPlay.protocol === 'wild' || cardToPlay.type === 'draw2' || cardToPlay.type === 'wild4') ? (chosenProtocol || cardToPlay.protocol) : cardToPlay.protocol;
+    let nextColor = cardToPlay.color === 'wild' ? chosenColor || cardToPlay.color : cardToPlay.color;
+    let nextPending = pendingDrawRef.current;
 
     if (cardToPlay.type === 'reverse') {
       if (playersRef.current.length === 2) {
         // In 2 players, reverse is Skip
         nextIndex = playerIndex;
-        addLog('warn', `[SYSTEM] Only 2 players online. 302 Redirect acts as standard loop skip.`);
+        addLog('warn', 'With 2 players, Reverse works like Skip');
       } else {
         nextDirection = gameDirectionRef.current === 'clockwise' ? 'counter-clockwise' : 'clockwise';
         // Recalculate nextIndex based on the reversed direction
@@ -1437,39 +1457,36 @@ export default function App() {
     } else if (cardToPlay.type === 'skip') {
       // Advancing again skips the next player
       nextIndex = getNextTurnIndex(nextDirection, nextIndex, playersRef.current.length);
-      addLog('warn', `[SYSTEM] Bypassing receiver node index queue.`);
-    } else if (cardToPlay.type === 'draw2') {
-      // Overload player with 2 cards and skip their turn
-      drawCardForPlayer(nextIndex, 2, true);
-      nextIndex = getNextTurnIndex(nextDirection, nextIndex, playersRef.current.length);
-    } else if (cardToPlay.type === 'wild4') {
-      // Overload player with 4 cards and skip their turn
-      drawCardForPlayer(nextIndex, 4, true);
-      nextIndex = getNextTurnIndex(nextDirection, nextIndex, playersRef.current.length);
+      addLog('warn', 'Next player skipped');
+    } else if (cardToPlay.type === 'draw2' || cardToPlay.type === 'wild4') {
+      // Stacks: the next player adds a +2 / +4 or takes the whole total
+      nextPending += cardToPlay.type === 'draw2' ? 2 : 4;
     }
 
     // Set updated operational states
     updateGameDirection(nextDirection);
-    updateActiveProtocol(nextProtocol);
+    updatePendingDraw(nextPending);
+    updateActiveColor(nextColor);
     updateCurrentPlayerIndex(nextIndex);
 
-    if (nextHand.length === 1) {
-       if (activePlayer.isBot) {
-        // 85% chance bot declares UNO instantly
-        const success = Math.random() < 0.85;
-        if (success) {
-          nextUnoDeclared[activePlayer.id] = true;
-          setUnoDeclared(nextUnoDeclared);
-          addLog('warn', `[ALERT] ${activePlayer.name} yelling: 'UNO!' over websockets.`);
-          playSound('uno');
-        } else {
-          addLog('warn', `[WARNING] ${activePlayer.name} forgot to establish keep-alive declarations. High vulnerability!`);
-        }
+    const nextChallenge = cardToPlay.type === 'wild4' ? { by: activePlayer.id, bluff } : null;
+    updateChallenge(nextChallenge);
+
+    let nextTarget: string | null = null;
+    if (nextHand.length === 1 && !nextUnoDeclared[activePlayer.id]) {
+      // Computers remember to call UNO 85% of the time
+      if (activePlayer.isBot && Math.random() < 0.85) {
+        nextUnoDeclared[activePlayer.id] = true;
+        addLog('warn', `${activePlayer.name}: UNO!`);
+        triggerSpeech(activePlayer.id, 'UNO! ☝️');
+        playSound('uno');
       } else {
-        // Warn human to click the button
-        addLog('warn', `[SECURITY CHECK] Local client hand holds 1 card! Quick, declare UNO to bypass server penalties.`);
+        nextTarget = activePlayer.id;
+        if (!activePlayer.isBot) addLog('warn', 'One card left: call UNO!');
       }
     }
+    setUnoDeclared(nextUnoDeclared);
+    updateUnoTarget(nextTarget);
 
     // Multiplayer Firestore Synchronization
     if (isMultiplayerRef.current) {
@@ -1485,12 +1502,38 @@ export default function App() {
         discardPile: [...discardPileRef.current],
         players: playersRef.current,
         currentPlayerIndex: nextIndex,
+        pendingDraw: nextPending,
         gameDirection: nextDirection,
-        activeProtocol: nextProtocol,
+        activeColor: nextColor,
         unoDeclared: nextUnoDeclared,
+        unoTarget: nextTarget,
+        challenge: nextChallenge,
         logs: [...logsRef.current, nextLogItem]
       });
     }
+  };
+
+  const takePenalty = (playerIndex: number, extra = 0) => {
+    const count = pendingDrawRef.current + extra;
+    updatePendingDraw(0);
+    updateChallenge(null);
+    updateUnoTarget(null);
+    drawCardForPlayer(playerIndex, count, true);
+    playSound('draw');
+    const nextIndex = getNextTurnIndex(gameDirectionRef.current, playerIndex, playersRef.current.length);
+    updateCurrentPlayerIndex(nextIndex);
+    const message = `${playersRef.current[playerIndex]?.name} takes ${count} cards`;
+    addLog('warn', message);
+    writeRoomSync({
+      deck: deckRef.current,
+      discardPile: discardPileRef.current,
+      players: playersRef.current,
+      currentPlayerIndex: nextIndex,
+      pendingDraw: 0,
+      challenge: null,
+      unoTarget: null,
+      logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'warn', message }],
+    });
   };
 
   // Human draws card
@@ -1498,19 +1541,26 @@ export default function App() {
     const localPlayerIdx = isMultiplayerRef.current ? myIndexRef.current : 0;
     if (currentPlayerIndexRef.current !== localPlayerIdx || gameStatus !== 'playing' || drawnPlayableCard) return;
 
+    if (pendingDrawRef.current > 0) {
+      takePenalty(localPlayerIdx);
+      return;
+    }
+
     const topCard = discardPileRef.current[discardPileRef.current.length - 1];
+    updateUnoTarget(null);
+    writeRoomSync({ unoTarget: null });
     const drawn = drawCardForPlayer(localPlayerIdx, 1, true)[0];
     playSound('draw');
 
     if (drawn) {
       const activeUser = playersRef.current[localPlayerIdx];
-      const detailLog = `${activeUser?.name || 'Local Client'} GET request: Drew card ${drawn.url}`;
+      const detailLog = `${activeUser?.name || 'Player'} drew a card`;
       addLog('info', detailLog);
       
       // Standard UNO: If drawn card matches, player can play it immediately!
-      if (canPlayCard(drawn, topCard, activeProtocolRef.current)) {
+      if (canPlayCard(drawn, topCard, activeColorRef.current)) {
         setDrawnPlayableCard(drawn);
-        addLog('success', `[HOT_MODULE] Drawn card is playable! Decide whether to POST or KEEP.`);
+        addLog('success', 'You can play the card you drew');
         
         if (isMultiplayerRef.current) {
           writeRoomSync({
@@ -1542,7 +1592,7 @@ export default function App() {
     setDrawnPlayableCard(null);
     const localPlayerIdx = isMultiplayerRef.current ? myIndexRef.current : 0;
     const activeUser = playersRef.current[localPlayerIdx];
-    const detailLog = `${activeUser?.name || 'Local Client'} decided to cache drawn card hand-buffer.`;
+    const detailLog = `${activeUser?.name || 'Player'} kept the card`;
     addLog('info', detailLog);
     const nextIndex = getNextTurnIndex(gameDirectionRef.current, localPlayerIdx, playersRef.current.length);
     updateCurrentPlayerIndex(nextIndex);
@@ -1556,30 +1606,34 @@ export default function App() {
   };
 
   // Wild Selector Resolution
-  const resolveWildSelection = (chosen: Exclude<Protocol, 'wild'>) => {
-    if (!pendingWildCard) return;
-
+  const resolveWildSelection = (chosen: Exclude<CardColor, 'wild'>) => {
     setIsColorChooserOpen(false);
+    if (!pendingWildCard) {
+      updateActiveColor(chosen);
+      writeRoomSync({ activeColor: chosen });
+      return;
+    }
+
     playCardFromHand(pendingWildCard.index, pendingWildCard.card.id, chosen);
     setPendingWildCard(null);
   };
 
   // Bot Smart Decision: select color suited for hand
-  const selectBotProtocol = (botPlayer: Player): Exclude<Protocol, 'wild'> => {
-    const counts: Record<Exclude<Protocol, 'wild'>, number> = {
-      https: 0,
-      http: 0,
-      ftp: 0,
-      ws: 0,
+  const selectBotColor = (botPlayer: Player): Exclude<CardColor, 'wild'> => {
+    const counts: Record<Exclude<CardColor, 'wild'>, number> = {
+      red: 0,
+      blue: 0,
+      green: 0,
+      yellow: 0,
     };
 
     botPlayer.cards.forEach((c) => {
-      if (c.protocol !== 'wild') {
-        counts[c.protocol]++;
+      if (c.color !== 'wild') {
+        counts[c.color]++;
       }
     });
 
-    const entries = Object.entries(counts) as [Exclude<Protocol, 'wild'>, number][];
+    const entries = Object.entries(counts) as [Exclude<CardColor, 'wild'>, number][];
     entries.sort((a, b) => b[1] - a[1]);
     
     return entries[0][0]; // Most abundant protocol color
@@ -1607,7 +1661,7 @@ export default function App() {
     setIsBotThinking(true);
     const updatedPlayersMsg = playersRef.current.map((p, idx) => {
       if (idx === currentPlayerIndex) {
-        return { ...p, statusMsg: 'Compiling target headers...' };
+        return { ...p, statusMsg: 'Thinking...' };
       }
       return p;
     });
@@ -1625,13 +1679,26 @@ export default function App() {
   // Execute bot card mechanics
   const executeBotMove = () => {
     const botIndex = currentPlayerIndexRef.current;
+    if (!playersRef.current[botIndex]) return;
+
+    // Catch a missed UNO call before taking the turn
+    if (unoTargetRef.current && unoTargetRef.current !== playersRef.current[botIndex].id && Math.random() < 0.7) catchUno();
+
+    if (activeColorRef.current === 'wild') {
+      const color = selectBotColor(playersRef.current[botIndex]);
+      updateActiveColor(color);
+      writeRoomSync({ activeColor: color });
+    }
+
+    // With nothing to stack, sometimes call the bluff
+    const canStack = playersRef.current[botIndex].cards.some((c) => c.type === 'draw2' || c.type === 'wild4');
+    if (challengeRef.current && !canStack && Math.random() < 0.3 && !challengeWildFour(botIndex)) return;
+
     const botPlayer = playersRef.current[botIndex];
     const topCard = discardPileRef.current[discardPileRef.current.length - 1];
 
-    if (!botPlayer) return;
-
     // Find playable cards
-    const playable = botPlayer.cards.filter((c) => canPlayCard(c, topCard, activeProtocolRef.current));
+    const playable = botPlayer.cards.filter((c) => canPlayCard(c, topCard, activeColorRef.current, pendingDrawRef.current));
 
     if (playable.length > 0) {
       // Bot strategic selection: prioritize action cards to trip others!
@@ -1641,15 +1708,19 @@ export default function App() {
         : playable[Math.floor(Math.random() * playable.length)];
 
       playCardFromHand(botIndex, chosenCard.id);
+    } else if (pendingDrawRef.current > 0) {
+      takePenalty(botIndex);
     } else {
       // Draw standard card from pile
-      addLog('info', `[PENDING] Server ${botPlayer.name} cache miss! Pulling packet from draw buffer.`);
+      addLog('info', `${botPlayer.name} draws a card`);
+      updateUnoTarget(null);
+      writeRoomSync({ unoTarget: null });
       const drawn = drawCardForPlayer(botIndex, 1, true)[0];
       playSound('draw');
 
-      if (drawn && canPlayCard(drawn, topCard, activeProtocolRef.current)) {
+      if (drawn && canPlayCard(drawn, topCard, activeColorRef.current)) {
         // Played immediately!
-        addLog('success', `[INFO] Server ${botPlayer.name} hot-pushed freshly compiled drawn packet: ${drawn.url}`);
+        addLog('success', `${botPlayer.name} plays the drawn card`);
         
         if (isMultiplayerRef.current) {
           writeRoomSync({
@@ -1665,10 +1736,10 @@ export default function App() {
         }, 800);
       } else {
         // Pass to next server
-        addLog('info', `[PASS] Server ${botPlayer.name} passed loop turn.`);
+        addLog('info', `${botPlayer.name} passed`);
         const updatedPlayersPass = playersRef.current.map((p, idx) => {
           if (idx === botIndex) {
-            return { ...p, statusMsg: 'Awaiting port signal...' };
+            return { ...p, statusMsg: 'Passed' };
           }
           return p;
         });
@@ -1682,7 +1753,7 @@ export default function App() {
             discardPile: discardPileRef.current,
             players: updatedPlayersPass,
             currentPlayerIndex: nextIndex,
-            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: `Server ${botPlayer.name} passed loop turn.` }]
+            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: `${botPlayer.name} passed` }]
           });
         }
       }
@@ -1691,58 +1762,13 @@ export default function App() {
     setIsBotThinking(false);
   };
 
-  // Determine standard style per protocol
-  const getProtocolVisualDetails = (proto: Protocol) => {
-    switch (proto) {
-      case 'https':
-        return {
-          textColor: 'text-rose-400',
-          borderColor: 'border-rose-500/80',
-          bgColor: 'bg-rose-500/10',
-          glowText: 'shadow-[0_0_15px_rgba(244,63,94,0.3)]',
-          label: 'HTTPS (Red)',
-          icon: <Lock className="w-4 h-4 text-rose-400" />
-        };
-      case 'http':
-        return {
-          textColor: 'text-sky-400',
-          borderColor: 'border-sky-500/80',
-          bgColor: 'bg-sky-500/10',
-          glowText: 'shadow-[0_0_15px_rgba(14,165,233,0.3)]',
-          label: 'HTTP (Blue)',
-          icon: <Unlock className="w-4 h-4 text-sky-400" />
-        };
-      case 'ftp':
-        return {
-          textColor: 'text-emerald-400',
-          borderColor: 'border-emerald-500/80',
-          bgColor: 'bg-emerald-500/10',
-          glowText: 'shadow-[0_0_15px_rgba(16,185,129,0.3)]',
-          label: 'FTP (Green)',
-          icon: <FolderSync className="w-4 h-4 text-emerald-400" />
-        };
-      case 'ws':
-        return {
-          textColor: 'text-amber-400',
-          borderColor: 'border-amber-500/80',
-          bgColor: 'bg-amber-500/10',
-          glowText: 'shadow-[0_0_15px_rgba(245,158,11,0.3)]',
-          label: 'WebSocket (Yellow)',
-          icon: <Zap className="w-4 h-4 text-amber-400" />
-        };
-      default:
-        return {
-          textColor: 'text-purple-400',
-          borderColor: 'border-purple-500/80',
-          bgColor: 'bg-purple-500/10',
-          glowText: 'shadow-[0_0_15px_rgba(168,85,247,0.3)]',
-          label: 'Wild Host',
-          icon: <Globe className="w-4 h-4 text-purple-400" />
-        };
-    }
+  const getColorDetails = (color: CardColor) => {
+    const styles = { red: ['text-rose-400', 'bg-rose-500'], blue: ['text-sky-400', 'bg-sky-500'], green: ['text-emerald-400', 'bg-emerald-500'], yellow: ['text-amber-400', 'bg-amber-400'], wild: ['text-white', 'bg-white'] };
+    const [textColor, dot] = styles[color];
+    return { textColor, icon: <span className={`w-3 h-3 rounded-full ${dot}`} /> };
   };
 
-  const activeProtoDetails = getProtocolVisualDetails(activeProtocol);
+  const activeColorDetails = getColorDetails(activeColor);
   const topDiscardCard = discardPile[discardPile.length - 1];
 
   // Format countdown starting from specified limit, or count up if unlimited
@@ -1765,9 +1791,23 @@ export default function App() {
   const localPlayerIdx = isMultiplayer ? myIndex : 0;
   const isYourTurn = currentPlayerIndex === localPlayerIdx;
 
+  useEffect(() => {
+    if (gameStatus === 'playing' && !isDealing && activeColor === 'wild' && isYourTurn && !players[localPlayerIdx]?.isBot) {
+      setIsColorChooserOpen(true);
+    }
+  }, [gameStatus, isDealing, activeColor, isYourTurn]);
+
+  useEffect(() => {
+    setPopupCardId('');
+    if (gameStatus !== 'playing' || discardPile.length < 2 || !topDiscardCard || topDiscardCard.type === 'number') return;
+    setPopupCardId(topDiscardCard.id);
+    const timer = setTimeout(() => setPopupCardId(''), 1400);
+    return () => clearTimeout(timer);
+  }, [topDiscardCard?.id]);
+
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-2 sm:p-4 font-sans text-slate-100 select-none overflow-x-hidden relative">
-      <h1 className="sr-only">URL UNO - Web Protocol Card Game Console</h1>
+      <h1 className="sr-only">UNO card game</h1>
 
       {/* Decorative Widescreen Gaming Console Box Container */}
       <div className="w-full max-w-5xl h-[78vh] sm:h-[82vh] min-h-[640px] sm:min-h-[700px] md:min-h-[770px] max-h-[840px] rounded-3xl relative border-8 border-slate-900 bg-[radial-gradient(ellipse_at_center,#1179c9_0%,#0a4f94_55%,#062a5c_100%)] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col justify-between">
@@ -1776,7 +1816,7 @@ export default function App() {
         {gameStatus === 'setup' && !isMultiplayer && (
           <div className="absolute inset-x-0 bottom-0 top-16 z-[38] flex flex-col items-center justify-center gap-4 p-6 bg-[radial-gradient(ellipse_at_center,#1179c9_0%,#0a4f94_55%,transparent_100%)]">
             <p aria-hidden="true" className="text-6xl sm:text-8xl font-black italic text-white -rotate-6 drop-shadow-[4px_6px_0_rgba(0,0,0,0.6)] text-center">
-              URL <span className="text-amber-300">UNO</span>
+              <span className="text-amber-300">UNO</span>
             </p>
             <div className="flex gap-2 mb-4" aria-hidden="true">
               {['bg-red-600', 'bg-blue-600', 'bg-emerald-600', 'bg-amber-400'].map((c, i) => (
@@ -1784,7 +1824,7 @@ export default function App() {
               ))}
             </div>
             <button
-              onClick={() => startNewGame(botCount, botSpeedMs, customUrlsInput)}
+              onClick={() => startNewGame(botCount, botSpeedMs)}
               className="w-64 py-4 rounded-2xl bg-slate-950 border-2 border-white/30 text-white font-black uppercase tracking-wider shadow-xl hover:scale-105 transition-transform cursor-pointer"
             >
               Play vs computer
@@ -1812,7 +1852,7 @@ export default function App() {
             {/* Private Room / Multiplayer Trigger Button */}
             <button
               onClick={() => setIsRoomDialogOpen(true)}
-              title="Open Private Rooms & Joins Console"
+              title="Rooms"
               className={`border-2 border-slate-900 border-b-4 border-b-slate-900 hover:brightness-105 active:border-b-2 active:translate-y-[2px] rounded-full flex items-center gap-1 px-3 py-1 text-[10px] sm:text-xs font-black uppercase tracking-wider shadow-md cursor-pointer transition-all ${
                 isMultiplayer 
                   ? 'bg-emerald-500 hover:bg-emerald-600 text-slate-950 animate-pulse' 
@@ -1820,7 +1860,7 @@ export default function App() {
               }`}
             >
               <Network className="w-3.5 h-3.5" />
-              <span>{isMultiplayer ? `ROOM: ${roomId}` : 'MULTIPLAYER (10p)'}</span>
+              <span>{isMultiplayer ? `ROOM: ${roomId}` : 'PLAY WITH FRIENDS'}</span>
             </button>
           </div>
 
@@ -1829,7 +1869,7 @@ export default function App() {
             {/* Logs button */}
             <button
               onClick={() => setIsLogsOpen(true)}
-              title="Show Stream Logs"
+              title="Game log"
               className="bg-gradient-to-b from-amber-300 to-amber-500 border-2 border-slate-900 border-b-4 border-b-slate-900 hover:brightness-105 active:border-b-2 active:translate-y-[2px] rounded-xl w-10 h-10 flex items-center justify-center shadow-md cursor-pointer text-slate-900 font-extrabold transition-all"
             >
               <History className="w-5 h-5 text-slate-900" style={{ strokeWidth: 2.5 }} />
@@ -1838,7 +1878,7 @@ export default function App() {
             {/* Gear config button */}
             <button
               onClick={() => setIsSettingsOpen(true)}
-              title="Game Sandbox Configuration"
+              title="Settings"
               className="bg-gradient-to-b from-amber-300 to-amber-500 border-2 border-slate-900 border-b-4 border-b-slate-900 hover:brightness-105 active:border-b-2 active:translate-y-[2px] rounded-xl w-10 h-10 flex items-center justify-center shadow-md cursor-pointer text-slate-900 font-extrabold transition-all"
             >
               <Sliders className="w-5 h-5 text-slate-900" style={{ strokeWidth: 2.5 }} />
@@ -1859,10 +1899,7 @@ export default function App() {
                     className="w-10 h-10 rounded-full border-4 border-amber-400/10 border-t-amber-400 mb-3 shadow-[0_0_15px_rgba(245,158,11,0.25)]"
                   />
                   <span className="text-[10px] sm:text-[11px] font-mono text-amber-400 font-extrabold uppercase tracking-widest animate-pulse leading-none">
-                    SOCKET_CONN_BUILDING
-                  </span>
-                  <span className="text-[7.5px] sm:text-[8px] font-mono text-slate-400 mt-2 uppercase max-w-[150px] sm:max-w-[200px] leading-relaxed">
-                    Syncing 108 protocol packet headers to player hand buffers...
+                    Dealing...
                   </span>
                 </div>
               )}
@@ -1891,7 +1928,7 @@ export default function App() {
                     {isYourTurn && !drawnPlayableCard && (
                       <div className="absolute inset-0 bg-indigo-500/10 hover:bg-transparent rounded-lg flex items-center justify-center transition-colors pointer-events-none">
                         <span className="bg-slate-950/95 border border-amber-400 text-amber-400 text-[8px] font-mono px-1.5 py-0.5 rounded font-black uppercase tracking-wider shadow animate-bounce">
-                          DRAW
+                          {pendingDraw > 0 ? `Take ${pendingDraw}` : 'Draw'}
                         </span>
                       </div>
                     )}
@@ -1907,9 +1944,9 @@ export default function App() {
                     <div className="relative">
                       {/* Glistening halo in suit color */}
                       <div className={`absolute -inset-1.5 rounded-2xl blur-md opacity-80 -z-10 transition-all duration-500 animate-pulse ${
-                        activeProtocol === 'https' ? 'bg-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.6)]' :
-                        activeProtocol === 'http' ? 'bg-sky-500 shadow-[0_0_20px_rgba(14,165,233,0.6)]' :
-                        activeProtocol === 'ftp' ? 'bg-emerald-500 shadow-[0_0_20px_rgba(16,185,129,0.6)]' :
+                        activeColor === 'red' ? 'bg-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.6)]' :
+                        activeColor === 'blue' ? 'bg-sky-500 shadow-[0_0_20px_rgba(14,165,233,0.6)]' :
+                        activeColor === 'green' ? 'bg-emerald-500 shadow-[0_0_20px_rgba(16,185,129,0.6)]' :
                         'bg-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
                       }`} />
                       {/* Overlap background layers simulating piles */}
@@ -1932,8 +1969,9 @@ export default function App() {
                     {isYourTurn ? 'Your turn' : `${players[currentPlayerIndex].name}'s turn`}
                   </span>
                   <span aria-label={gameDirection}>{gameDirection === 'clockwise' ? '↻' : '↺'}</span>
-                  {activeProtoDetails.icon}
-                  <span className={activeProtoDetails.textColor}>{activeProtocol.toUpperCase()}</span>
+                  {activeColorDetails.icon}
+                  <span className={activeColorDetails.textColor}>{activeColor.toUpperCase()}</span>
+                  {pendingDraw > 0 && <span className="bg-rose-600 px-2 rounded-full">+{pendingDraw}</span>}
                 </div>
               )}
 
@@ -2025,7 +2063,7 @@ export default function App() {
               >
                 {/* Active spoken speech bubble overlay */}
                 {activeSpeech[oppPlayer.id] && (
-                  <div className="absolute top-full mt-1 left-1/2 -translate-x-1/2 bg-black text-white font-sans font-black text-[10px] px-2.5 py-1.5 rounded-xl shadow-xl border-2 border-slate-900 animate-bounce whitespace-nowrap z-50">
+                  <div className="absolute top-full mt-1 left-1/2 -translate-x-1/2 bg-white text-slate-900 font-black text-sm px-3 py-2 rounded-2xl shadow-xl whitespace-nowrap z-50">
                     {activeSpeech[oppPlayer.id]}
                   </div>
                 )}
@@ -2054,7 +2092,7 @@ export default function App() {
                   <span className="max-w-[90px] truncate">{oppPlayer.name}</span>
                   <span className="opacity-70">{oppPlayer.cards.length}</span>
                   {oppPlayer.cards.length === 1 && !unoDeclared[oppPlayer.id] && (
-                    <span className="bg-rose-600 text-white text-[9px] px-1 rounded">PING!</span>
+                    <span className="bg-rose-600 text-white text-[9px] px-1 rounded">UNO?</span>
                   )}
                 </div>
               </div>
@@ -2063,14 +2101,37 @@ export default function App() {
         })()}
 
 
-        {gameStatus === 'playing' && !isDealing && players.some((p, i) => i !== localPlayerIdx && p.cards.length === 1 && !unoDeclared[p.id]) && (
+        {gameStatus === 'playing' && !isDealing && unoTarget && unoTarget !== players[localPlayerIdx]?.id && (
           <button
-            onClick={handleCatchUnoLiar}
-            className="absolute right-3 bottom-24 z-40 px-4 py-2 rounded-full bg-rose-600 border-2 border-white text-white text-xs font-black uppercase shadow-lg animate-pulse cursor-pointer"
+            onClick={catchUno}
+            className="absolute right-4 bottom-56 z-40 px-4 py-2 rounded-full bg-rose-600 border-2 border-white text-white text-xs font-black uppercase shadow-lg animate-pulse cursor-pointer"
           >
             Catch!
           </button>
         )}
+
+        <AnimatePresence>
+          {topDiscardCard && popupCardId === topDiscardCard.id && (
+            <motion.div
+              key={popupCardId}
+              role="status"
+              initial={{ scale: 0.3, opacity: 0, rotate: -20 }}
+              animate={{ scale: 1, opacity: 1, rotate: 0 }}
+              exit={{ scale: 1.4, opacity: 0 }}
+              className="absolute inset-0 z-[45] flex flex-col items-center justify-center pointer-events-none"
+            >
+              <span className={`text-8xl sm:text-9xl font-black italic drop-shadow-[5px_6px_0_rgba(0,0,0,0.7)] ${activeColorDetails.textColor}`}>
+                {cardSymbol(topDiscardCard) === 'W' ? '★' : cardSymbol(topDiscardCard)}
+              </span>
+              <span className="mt-2 px-4 py-1 rounded-full bg-black/70 text-white text-lg font-black uppercase">
+                {topDiscardCard.type === 'skip' && 'Skip!'}
+                {topDiscardCard.type === 'reverse' && 'Reverse!'}
+                {topDiscardCard.type === 'wild' && `Color: ${activeColor}`}
+                {(topDiscardCard.type === 'draw2' || topDiscardCard.type === 'wild4') && `Draw ${pendingDraw}!`}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* ---------- SPEAKER MUTE AUDIO BUTTON ---------- */}
         <div className="absolute right-3 top-16 z-30">
@@ -2087,19 +2148,15 @@ export default function App() {
         {/* ================= LOWER CONTROL CONSOLE ROW ================= */}
         <div className="w-full p-3 sm:p-4 flex justify-between items-end z-30 relative pointer-events-none mt-auto">
           
-          {/* ----- BOTTOM LEFT: QUICK CHAT smiley FACE BUTTON ----- */}
-          <div className="pointer-events-auto flex flex-col items-center">
-            <button
-              onClick={() => setIsChatOpen(!isChatOpen)}
-              title="Quick Network Messages"
-              className="bg-gradient-to-b from-slate-900 to-black border-2 border-slate-950 border-b-4 border-b-black hover:brightness-110 active:border-[1.5px] active:translate-y-[2px] text-white rounded-full w-12 h-12 flex items-center justify-center shadow-md cursor-pointer transition-all shrink-0"
-            >
-              <MessageSquare className="w-5 h-5 text-white animate-pulse" style={{ strokeWidth: 2.5 }} />
-            </button>
-            <span className="text-[9px] font-mono font-extrabold tracking-wider uppercase text-white mt-1 select-none">
-              Chat
-            </span>
-          </div>
+          {/* Chat button */}
+          <button
+            onClick={() => setIsChatOpen(!isChatOpen)}
+            aria-expanded={isChatOpen}
+            aria-label="Chat"
+            className={`${gameStatus === 'playing' ? '' : 'invisible'} pointer-events-auto shrink-0 w-14 h-14 rounded-full bg-amber-400 border-4 border-white text-slate-950 flex items-center justify-center shadow-xl hover:scale-110 transition-transform cursor-pointer`}
+          >
+            <MessageSquare className="w-6 h-6" style={{ strokeWidth: 2.5 }} />
+          </button>
 
           {/* ----- BOTTOM CENTER: VAIBHAV PATIL (YOUR HAND) ----- */}
           {(() => {
@@ -2113,9 +2170,8 @@ export default function App() {
               <div className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[520px] md:max-w-[880px] min-w-0 mb-0 relative group z-30">
                 {/* Actively spoken quote speech bubble overlay */}
                 {activeSpeech[humanPlayerObj.id] && (
-                  <div className="absolute bottom-[235px] left-1/2 -translate-x-1/2 bg-black text-white font-sans font-black text-[11px] px-3.5 py-1.5 rounded-xl shadow-xl border-2 border-slate-900 animate-bounce whitespace-nowrap z-50">
+                  <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-white text-slate-900 font-black text-sm px-4 py-2 rounded-2xl shadow-xl whitespace-nowrap z-50">
                     {activeSpeech[humanPlayerObj.id]}
-                    <div className="absolute top-[96%] left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-black border-r-2 border-b-2 border-slate-900 rotate-45" />
                   </div>
                 )}
 
@@ -2124,7 +2180,7 @@ export default function App() {
                 <div className="w-full overflow-x-auto z-10 select-none">
                   <div className="flex w-max mx-auto gap-1.5 px-2 pt-5 pb-3">
                     {sortUserCards(humanPlayerObj.cards || []).map((card) => {
-                      const isPlayable = isYourTurn && !drawnPlayableCard && canPlayCard(card, topDiscardCard, activeProtocol) && !isDealing;
+                      const isPlayable = isYourTurn && !drawnPlayableCard && canPlayCard(card, topDiscardCard, activeColor, pendingDraw) && !isDealing;
                       return (
                         <motion.div
                           key={card.id}
@@ -2158,63 +2214,27 @@ export default function App() {
                     : 'bg-slate-900 border-slate-800 text-slate-100'
                 } transition-all duration-200`}>
                   <span className="font-sans font-black text-[11px] uppercase tracking-wider block">
-                    {humanPlayerObj.name} · {humanPlayerObj.cards?.length || 0} cards
+                    {humanPlayerObj.name} · {humanPlayerObj.cards?.length || 0} {humanPlayerObj.cards?.length === 1 ? 'card' : 'cards'}
                   </span>
                 </div>
               </div>
             );
           })()}
 
-          {/* ----- BOTTOM RIGHT: THE 3D RED "CALL UNO" PUSH-BUTTON ----- */}
-          <div className="pointer-events-auto flex flex-col items-center">
-            {(() => {
-              const localPlayerIdx = isMultiplayer ? myIndex : 0;
-              const humanPlayerObj = players[localPlayerIdx];
-              const userCardsCount = humanPlayerObj?.cards?.length || 0;
-              
-              if (!humanPlayerObj || userCardsCount !== 1) return null;
-              
-              const hasDeclared = unoDeclared[humanPlayerObj.id];
+          {/* Keeps the hand centred */}
+          <div className="w-12 shrink-0" />
 
-              return (
-                <button
-                  onClick={handleDeclareUno}
-                  disabled={hasDeclared}
-                  title={hasDeclared ? "UNO Declared!" : "Declare UNO - Left with 1 card!"}
-                  className={`group flex flex-col items-center justify-center relative select-none cursor-pointer outline-none active:scale-95 transition-all w-22 h-22 shrink-0 rounded-full ${
-                    hasDeclared 
-                      ? 'shadow-[0_0_15px_rgba(34,197,94,0.6)] cursor-default' 
-                      : 'animate-bounce shadow-[0_0_25px_rgba(239,68,68,0.85)]'
-                  }`}
-                >
-                  {/* Bulky Gray Mount Base collar */}
-                  <div className={`absolute inset-x-0 inset-y-0 rounded-full border-4 transition-all ${
-                    hasDeclared 
-                      ? 'bg-emerald-950 border-emerald-900 shadow-[inset_0_4px_3px_rgba(0,0,0,0.5)]' 
-                      : 'bg-[#334155] border-slate-800 shadow-[0_6px_0_#1e293b,0_10px_20px_rgba(0,0,0,0.5)]'
-                  }`} />
-                  
-                  {/* Push cherry red/emerald green dome */}
-                  <div className={`absolute inset-1 rounded-full flex flex-col items-center justify-center select-none active:translate-y-1.5 active:shadow-inner shadow-[inset_0_4px_3px_rgba(255,255,255,0.4)] border overflow-hidden z-10 transition-all ${
-                    hasDeclared
-                      ? 'bg-gradient-to-b from-[#10b981] via-[#059669] to-[#047857] border-[#059669]'
-                      : 'bg-gradient-to-b from-[#f43f5e] via-[#e11d48] to-[#9f1239] border-[#be123c]'
-                  }`}>
-                    {/* Visual gloss reflection curve */}
-                    <div className="absolute top-1 left-2 w-[70%] h-4 bg-white/20 rounded-[50%] blur-[0.5px]" />
-                    <span className="text-[10px] font-sans font-bold text-slate-200 leading-none tracking-tight uppercase">
-                      {hasDeclared ? "SAFE" : "CALL"}
-                    </span>
-                    <span className="text-sm font-sans font-black text-white leading-none uppercase tracking-tighter shadow-sm">
-                      UNO
-                    </span>
-                  </div>
-                </button>
-              );
-            })()}
-            <div className="h-4" />
-          </div>
-
+          {gameStatus === 'playing' && !isDealing && (players[localPlayerIdx]?.cards.length === 1 || (players[localPlayerIdx]?.cards.length === 2 && isYourTurn)) && (
+            <button
+              onClick={handleDeclareUno}
+              disabled={!!unoDeclared[players[localPlayerIdx].id]}
+              className={`pointer-events-auto absolute right-4 bottom-28 z-40 w-24 h-24 rounded-full border-4 border-white text-white font-black italic text-2xl shadow-2xl ${
+                unoDeclared[players[localPlayerIdx].id] ? 'bg-emerald-600' : 'bg-red-600 animate-bounce cursor-pointer'
+              }`}
+            >
+              {unoDeclared[players[localPlayerIdx].id] ? '✓ UNO' : 'UNO!'}
+            </button>
+          )}
         </div>
 
         {/* --------------------- POPUP MODALS DIRECT PORTAL CONTROLS --------------------- */}
@@ -2230,17 +2250,15 @@ export default function App() {
                 ✕ CLOSE
               </button>
               <GameSettingsComponent
-                onStartGame={(b, s, u) => {
+                onStartGame={(b, s) => {
                   if (isMultiplayer) handleLeaveRoom();
                   setBotCount(b);
                   setBotSpeedMs(s);
-                  setCustomUrlsInput(u ?? '');
-                  startNewGame(b, s, u);
+                  startNewGame(b, s);
                   setIsSettingsOpen(false);
                 }}
                 currentBotCount={botCount}
                 currentBotSpeed={botSpeedMs}
-                currentCustomUrls={customUrlsInput}
               />
             </div>
           </div>
@@ -2263,70 +2281,63 @@ export default function App() {
           </div>
         )}
 
+        {gameStatus === 'playing' && isYourTurn && challenge && pendingDraw > 0 && (
+          <div className="absolute top-[59%] left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-full bg-black/80 pl-4 pr-1.5 py-1.5 text-white text-sm font-bold whitespace-nowrap">
+            Was that +4 a bluff?
+            <button onClick={() => challengeWildFour(localPlayerIdx)} className="rounded-full bg-rose-600 px-4 py-1.5 font-black uppercase cursor-pointer">
+              Challenge
+            </button>
+          </div>
+        )}
+
         {/* 3. DRAWN PLAYABLE CARD DRAWER ALERT */}
         {drawnPlayableCard && (
           <div className="absolute top-[62%] left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-900/95 backdrop-blur border border-indigo-500/50 rounded-2xl p-3 flex flex-col items-center justify-between gap-2.5 z-40 shadow-xl pointer-events-auto">
             <div className="text-center">
-              <span className="text-[10px] font-mono text-indigo-300 block mb-0.5">HOT_PACKET COMPILING MATCH</span>
-              <span className="text-xs font-sans font-bold text-white truncate max-w-[280px] block leading-snug">{drawnPlayableCard.url}</span>
+              <span className="text-[10px] font-mono text-indigo-300 block mb-0.5">You can play this card</span>
+              <span className="text-xs font-sans font-bold text-white truncate max-w-[280px] block leading-snug">{drawnPlayableCard.color === 'wild' ? drawnPlayableCard.value : `${drawnPlayableCard.color} ${drawnPlayableCard.value}`}</span>
             </div>
             <div className="flex gap-2">
               <button
                 onClick={() => playCardFromHand(localPlayerIdx, drawnPlayableCard.id)}
                 className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white font-mono text-[10px] font-bold rounded-lg cursor-pointer shadow transition-all uppercase"
               >
-                Post Card
+                Play it
               </button>
               <button
                 onClick={handleKeepDrawnCard}
                 className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[10px] rounded-lg cursor-pointer transition-all uppercase"
               >
-                Keep Hand
+                Keep it
               </button>
             </div>
           </div>
         )}
 
-        {/* 4. QUICK CHAT POPUP MENU */}
+        {/* 4. CHAT PANEL */}
         {isChatOpen && (
-          <div className="absolute bottom-[72px] left-3 sm:left-4 bg-black border-2 border-slate-900 p-2 rounded-2xl shadow-2xl z-50 flex flex-col gap-1 w-44 max-h-56 overflow-y-auto pointer-events-auto animate-fade-in">
-            <div className="text-[8px] font-mono text-slate-400 uppercase tracking-widest pb-1 border-b border-slate-900 text-center font-bold">Network Ping Commands</div>
-            {[
-              "ERR_CONNECTION_REFUSED! ❌",
-              "302 Temporary Redirect! ♻️",
-              "502 Bad Gateway! ⚠️",
-              "Incoming DDoS Traffic! 🔥",
-              "DNS Wildcard Transfer! 🌐",
-              "Access Token Gained! 🔑",
-              "Handshake complete! 🤝",
-            ].map((txt) => (
-              <button
-                key={txt}
-                onClick={() => {
-                  triggerSpeech(players[localPlayerIdx]?.id ?? 'human', txt);
-                  setIsChatOpen(false);
-                  
-                  // Let a random opponent response back over the network handshaking!
-                  setTimeout(() => {
-                    const bots = players.filter((p) => p.isBot);
-                    const randomBot = bots[Math.floor(Math.random() * bots.length)];
-                    if (randomBot) {
-                      const responses = [
-                        "404 Server Not Found! 😂",
-                        "Transmission understood! ✅",
-                        "Keep-alive socket OK!",
-                        "Firewall mitigating attack!",
-                        "Buffering overload..."
-                      ];
-                      triggerSpeech(randomBot.id, responses[Math.floor(Math.random() * responses.length)]);
-                    }
-                  }, 1200);
-                }}
-                className="text-[10px] font-sans font-bold text-left py-1 px-1.5 hover:bg-slate-900 rounded text-slate-300 hover:text-white transition-colors cursor-pointer"
-              >
-                {txt}
-              </button>
-            ))}
+          <div className="absolute bottom-24 left-3 z-50 w-72 max-w-[calc(100%-1.5rem)] rounded-2xl bg-white text-slate-900 shadow-2xl p-3 pointer-events-auto animate-fade-in">
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-sm font-black uppercase">Chat</span>
+              <button onClick={() => setIsChatOpen(false)} aria-label="Close chat" className="px-2 text-slate-500 cursor-pointer">✕</button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {QUICK_MESSAGES.map((text) => (
+                <button key={text} onClick={() => sendChat(text)} className="rounded-xl bg-slate-100 hover:bg-amber-200 py-2 px-2 text-xs font-bold text-left cursor-pointer">
+                  {text}
+                </button>
+              ))}
+            </div>
+            <form
+              className="flex gap-2 mt-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendChat(String(new FormData(e.currentTarget).get('message') ?? '').trim());
+              }}
+            >
+              <input name="message" maxLength={40} autoComplete="off" aria-label="Message" placeholder="Type a message" className="min-w-0 flex-1 rounded-xl border-2 border-slate-200 px-3 py-2 text-sm select-text focus:outline-none focus:border-amber-400" />
+              <button type="submit" className="rounded-xl bg-emerald-500 px-3 text-sm font-black text-white cursor-pointer">Send</button>
+            </form>
           </div>
         )}
 
@@ -2341,10 +2352,10 @@ export default function App() {
                   <Network className="w-6 h-6 text-indigo-400 animate-pulse" />
                 </div>
                 <h3 className="text-sm font-sans font-black text-slate-100 uppercase tracking-wider">
-                  INITIALIZE OPERATOR IDENTITY
+                  Who is playing?
                 </h3>
                 <p className="text-[10px] font-mono text-slate-400">
-                  Authentication is required to route packets and sync dynamic connections.
+                  Pick a name and an avatar.
                 </p>
               </div>
 
@@ -2360,13 +2371,13 @@ export default function App() {
               >
                 <div className="space-y-1.5">
                   <label className="text-[9.5px] font-mono font-bold text-slate-400 block uppercase tracking-wider">
-                    Operator Code Name
+                    Your name
                   </label>
                   <input
                     name="operatorCodeName"
                     type="text"
                     required
-                    placeholder="e.g. Master_Packeteer, Root_Null"
+                    placeholder="e.g. Vaibhav"
                     maxLength={15}
                     autoFocus
                     className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 text-slate-200 rounded-xl text-xs font-sans focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 transition-all placeholder:text-slate-600 font-bold"
@@ -2375,7 +2386,7 @@ export default function App() {
 
                 <div className="space-y-2">
                   <label className="text-[9.5px] font-mono font-bold text-slate-400 block uppercase tracking-wider">
-                    Routing Node Icon (Avatar)
+                    Avatar
                   </label>
                   <div className="grid grid-cols-5 gap-2 bg-slate-950/50 p-2 rounded-xl border border-slate-905">
                     {['💻', '🛡️', '⚙️', '🚀', '📡', '🌐', '🛸', '👾', '🕵️', '🔒'].map((avatar) => (
@@ -2399,7 +2410,7 @@ export default function App() {
                   type="submit"
                   className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white font-mono font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all shadow-lg hover:shadow-indigo-500/20 cursor-pointer"
                 >
-                  ESTABLISH PORT CONNECTION
+                  Let's play
                 </button>
               </form>
             </div>
@@ -2439,43 +2450,30 @@ export default function App() {
               </div>
 
               <h2 className="text-base font-black font-mono tracking-tight text-white mb-1">
-                GATEWAY_CLOSE_OK ({winner === players[localPlayerIdx]?.id ? 'YOU WON!' : 'SERVER CLUSTER WON!'})
+                {winner === players[localPlayerIdx]?.id ? 'You win' : `${players.find(p => p.id === winner)?.name} wins`} {matchOver(scores) ? 'the game!' : 'the round!'}
               </h2>
               
-              <p className="max-w-md mx-auto text-[10px] text-slate-400 font-mono leading-relaxed mb-4">
-                {winner === players[localPlayerIdx]?.id
-                  ? 'All local client packets safely routed and resolved through global DNS headers! Excellent deployment!' 
-                  : 'A remote server cluster successfully cleared its buffer before local clients could resolve!'}
+              <p className="text-xs text-slate-300 font-mono mb-3">
+                +{handPoints(players.filter(p => p.id !== winner).flatMap(p => p.cards))} points · first to {WIN_SCORE} wins
               </p>
 
-              {/* Stats card */}
-              <div className="grid grid-cols-2 gap-2 bg-slate-950 p-3 border border-slate-800 rounded-xl mb-4 font-mono text-[9px] text-slate-400 text-left">
-                <div>
-                  <span className="text-slate-500">Winner:</span>{' '}
-                  <span className="text-indigo-400 font-bold">{players.find(p => p.id === winner)?.name}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Your Plays:</span>{' '}
-                  <span className="text-slate-200 font-bold">{players[localPlayerIdx]?.analytics?.cardsPlayed || 0} pkts</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Turn ticks:</span>{' '}
-                  <span className="text-slate-200 font-bold">{turnCounter} rounds</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Remaining Deck:</span>{' '}
-                  <span className="text-slate-200 font-bold">{deck.length} pkts</span>
-                </div>
-              </div>
+              <ul className="bg-slate-950 p-3 border border-slate-800 rounded-xl mb-4 font-mono text-xs text-left space-y-1 min-w-56 max-h-40 overflow-y-auto">
+                {[...players].sort((a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)).map((p) => (
+                  <li key={p.id} className={`flex justify-between gap-6 ${p.id === winner ? 'text-amber-300 font-bold' : 'text-slate-300'}`}>
+                    <span>{p.name}</span>
+                    <span>{scores[p.id] ?? 0}</span>
+                  </li>
+                ))}
+              </ul>
 
               {isMultiplayer && hostIdOf(players) !== myPlayerId ? (
                 <p className="text-xs text-slate-300 mb-2">Waiting for the host to start the next round...</p>
               ) : (
                 <button
-                  onClick={() => (isMultiplayer ? handleLaunchRoomGame() : startNewGame(botCount, botSpeedMs, customUrlsInput))}
+                  onClick={() => (isMultiplayer ? handleLaunchRoomGame() : startNewGame(botCount, botSpeedMs, !matchOver(scores)))}
                   className="py-2 px-5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white font-mono font-bold text-xs rounded-xl cursor-pointer shadow-lg hover:shadow-indigo-500/20"
                 >
-                  Play again
+                  {matchOver(scores) ? 'New game' : 'Next round'}
                 </button>
               )}
               <button

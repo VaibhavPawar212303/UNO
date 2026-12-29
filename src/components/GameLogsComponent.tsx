@@ -58,7 +58,7 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
         <div className="flex items-center gap-2">
           <Terminal className="w-4 h-4 text-emerald-400 animate-pulse" />
           <span className="text-xs font-mono font-bold text-slate-200 tracking-wider">
-            CONSOLE_OUTPUT
+            Game log
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -68,7 +68,7 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
           {onClearLogs && (
             <button
               onClick={onClearLogs}
-              title="Clear Console"
+              title="Clear log"
               className="ml-2 font-mono text-[10px] text-slate-500 hover:text-slate-300 transition-colors uppercase border border-slate-800 hover:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer"
             >
               Clear
@@ -85,7 +85,7 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
         {logs.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-600 italic">
             <Layers className="w-8 h-8 opacity-20 mb-1" />
-            <span>Listening for packet actions...</span>
+            <span>No moves yet</span>
           </div>
         ) : (
           logs.map((log) => {
@@ -110,16 +110,6 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
             );
           })
         )}
-      </div>
-
-      {/* Console Footer Status */}
-      <div className="bg-slate-900/60 border-t border-slate-900/90 px-4 py-1.5 flex justify-between items-center text-[10px] text-slate-500 font-mono">
-        <span className="flex items-center gap-1">
-          <Shield className="w-3.5 h-3.5 text-emerald-500/70" /> Firewall: Active (Port 3000)
-        </span>
-        <span className="flex items-center gap-1 shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" /> Connection: STABLE
-        </span>
       </div>
     </div>
   );

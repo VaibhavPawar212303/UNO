@@ -24,8 +24,8 @@ const AVAILABLE_AVATARS = [
   { char: '💻', name: 'DevNode' },
   { char: '👦', name: 'SysAdmin' },
   { char: '👩', name: 'UX_Architect' },
-  { char: '🟢', name: 'Socket' },
-  { char: '🖥️', name: 'Server' },
+  { char: '🟢', name: 'Green' },
+  { char: '🖥️', name: 'Screen' },
   { char: '🤖', name: 'BotMod' },
   { char: '⚙️', name: 'Upstream' },
   { char: '📡', name: 'WebRTC' },
@@ -104,7 +104,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
           <div className="flex items-center gap-2">
             <Radio className="w-5 h-5 text-indigo-400 animate-pulse" />
             <h2 className="text-sm sm:text-base font-mono font-black uppercase tracking-wider text-white">
-              {isMultiplayer ? 'MULTIPLAYER_ROUTER_SOCKET' : 'CONNECT_PRIVATE_ROOM'}
+              {isMultiplayer ? 'Your room' : 'Play with friends'}
             </h2>
           </div>
           <button
@@ -122,11 +122,11 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
           {!isMultiplayer && (
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5" /> Identity Configuration
+                <User className="w-3.5 h-3.5" /> Your player
               </span>
               
               <div className="space-y-1.5">
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-semibold">Display Username</label>
+                <label className="text-[10px] font-mono text-slate-400 uppercase font-semibold">Name</label>
                 <input
                   type="text"
                   maxLength={15}
@@ -137,7 +137,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-semibold block">Select Socket Avatar</label>
+                <label className="text-[10px] font-mono text-slate-400 uppercase font-semibold block">Avatar</label>
                 <div className="grid grid-cols-5 gap-1.5 pt-0.5">
                   {AVAILABLE_AVATARS.map((avatar) => (
                     <button
@@ -164,7 +164,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
               {/* Connection Status Card */}
               <div className="bg-slate-950 p-4 border border-slate-800 rounded-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="text-[10px] text-slate-400 tracking-wider font-semibold">ACTIVE ROOM KEY</div>
+                  <div className="text-[10px] text-slate-400 tracking-wider font-semibold">ROOM CODE</div>
                   <div className="text-xl font-sans font-black text-amber-300 tracking-wide flex items-center gap-2">
                     {roomId}
                     <button
@@ -176,13 +176,13 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                     </button>
                   </div>
                   <div className="text-[9px] text-indigo-400 font-sans font-semibold">
-                    {copied ? "Full invite link copied!" : "Click key to copy invite link"}
+                    {copied ? "Full invite link copied!" : "Tap the icon to copy the invite link"}
                   </div>
                 </div>
                 <div className="text-left md:text-right">
-                  <div className="text-[10px] text-slate-400 font-semibold tracking-wider">SOCKETS ONLINE</div>
+                  <div className="text-[10px] text-slate-400 font-semibold tracking-wider">PLAYERS</div>
                   <div className="text-sm font-black text-indigo-400 flex items-center gap-1.5 md:justify-end">
-                    <Users className="w-4 h-4" /> {players.length} / 10 Active
+                    <Users className="w-4 h-4" /> {players.length} / 10
                   </div>
                   <div className="text-[9.5px] font-sans text-slate-400 mt-1 font-bold">
                     LIMIT: <span className="text-amber-400">{timeLimitMinutes === 0 ? 'UNLIMITED' : `${timeLimitMinutes} MIN`}</span>
@@ -192,7 +192,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
 
               {/* Lobby Players list */}
               <div className="space-y-2">
-                <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest block mb-1">CONNECTED CLIENT TERMINALS</div>
+                <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest block mb-1">IN THIS ROOM</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
                   {players.map((p, idx) => (
                     <div
@@ -213,7 +213,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                         </div>
                         <div className="text-[8px] font-mono text-slate-400 mt-0.5 uppercase tracking-wide flex items-center gap-1">
                           {idx === 0 ? <Shield className="w-2.5 h-2.5 text-amber-500" /> : <ArrowRight className="w-2.5 h-2.5" />} 
-                          {idx === 0 ? 'Host Link' : `Guest Node ${idx}`}
+                          {idx === 0 ? 'Host' : `Player ${idx + 1}`}
                         </div>
                       </div>
                     </div>
@@ -227,7 +227,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                   onClick={onLeaveRoom}
                   className="flex-1 py-2 px-4 rounded-xl border border-rose-500/30 hover:border-rose-500 bg-rose-500/10 hover:bg-rose-500 text-rose-300 hover:text-white font-mono text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all uppercase"
                 >
-                  <LogOut className="w-4 h-4" /> Disconnect Socket
+                  <LogOut className="w-4 h-4" /> Leave room
                 </button>
                 
                 {isHost ? (
@@ -235,11 +235,11 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                     onClick={onLaunchGame}
                     className="flex-1 py-2 px-4 rounded-xl border-2 border-slate-950 bg-gradient-to-r from-emerald-500 to-green-600 hover:brightness-105 active:scale-[0.99] hover:shadow-lg hover:shadow-emerald-500/20 text-white font-mono text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all uppercase tracking-wider"
                   >
-                    <Play className="w-4 h-4 animate-pulse" /> Launch Deployment
+                    <Play className="w-4 h-4 animate-pulse" /> Start game
                   </button>
                 ) : (
                   <div className="flex-[1.5] py-2 px-4 bg-slate-950 rounded-xl border border-slate-800 text-[10px] text-slate-400 text-center flex items-center justify-center italic animate-pulse">
-                    ⚡ Awaiting host transmission parameters...
+                    Waiting for the host to start...
                   </div>
                 )}
               </div>
@@ -258,7 +258,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                       : 'text-slate-500 border-transparent hover:text-slate-350'
                   }`}
                 >
-                  📡 Connect Existing Room
+                  Join a room
                 </button>
                 <button
                   onClick={() => setActiveTab('create')}
@@ -268,7 +268,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                       : 'text-slate-500 border-transparent hover:text-slate-350'
                   }`}
                 >
-                  🧱 Establish New Server
+                  Create a room
                 </button>
               </div>
 
@@ -292,7 +292,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                     disabled={loading || !joinCode.trim()}
                     className="w-full py-2.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-650 text-white font-mono font-bold text-xs rounded-xl shadow-lg hover:brightness-105 active:scale-[0.99] cursor-pointer disabled:opacity-50 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5"
                   >
-                    📡 Establish Handshake Connection
+                    Join
                   </button>
                 </div>
               ) : (
@@ -301,8 +301,8 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                   {/* Total Players Selector */}
                   <div className="space-y-2 bg-slate-950/40 p-3 rounded-lg border border-slate-850">
                     <div className="flex justify-between items-center text-[10px] font-bold text-slate-350">
-                      <span>MAX_CLIENT_TERMINALS_LIMIT (PLAYERS)</span>
-                      <span className="text-indigo-400 text-xs font-black">{maxPlayers} Sockets</span>
+                      <span>PLAYERS</span>
+                      <span className="text-indigo-400 text-xs font-black">{maxPlayers} players</span>
                     </div>
                     <div className="flex items-center gap-4">
                       <input
@@ -320,7 +320,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                   {/* Game Timeout Selector */}
                   <div className="space-y-2 bg-slate-950/40 p-3 rounded-lg border border-slate-850">
                     <div className="flex justify-between items-center text-[10px] font-bold text-slate-350">
-                      <span>GAME_SESSION_TIMEOUT_LIMIT</span>
+                      <span>TIME LIMIT</span>
                       <span className="text-indigo-400 text-xs font-black">
                         {timeLimit === 0 ? 'Unlimited Playtime' : `${timeLimit} Minutes`}
                       </span>
@@ -349,7 +349,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                       <Bot className="w-4 h-4 text-indigo-400" />
                       <div className="text-left">
                         <span className="text-[10px] font-bold text-slate-200 uppercase block leading-tight">Fill vacant slots with Bots</span>
-                        <span className="text-[9px] text-slate-500 block leading-tight">Keeps the game full and snappy</span>
+                        <span className="text-[9px] text-slate-500 block leading-tight">Computer players take the empty seats</span>
                       </div>
                     </div>
                     <button
@@ -367,7 +367,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                     disabled={loading}
                     className="w-full py-2.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-650 text-white font-mono font-bold text-xs rounded-xl shadow-lg hover:brightness-105 active:scale-[0.99] cursor-pointer disabled:opacity-50 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5"
                   >
-                    🧱 Deploy New Server Cluster Room
+                    Create room
                   </button>
                 </div>
               )}

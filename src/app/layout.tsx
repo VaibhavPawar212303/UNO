@@ -2,8 +2,8 @@ import React from 'react';
 import '../index.css';
 
 export const metadata = {
-  title: 'URL UNO',
-  description: 'An elegant, web-themed UNO card game based on web protocols and URLs, featuring interactive bots, custom URL deck generation, and standard UNO rules.',
+  title: 'UNO',
+  description: 'Play UNO against the computer or with friends in private rooms.',
 };
 
 export default function RootLayout({
