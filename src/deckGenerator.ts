@@ -215,7 +215,7 @@ export function parseUserUrls(inputText: string): UnoCard[] {
 
     try {
       // Try to parse as real URL
-      const urlString = line.startsWith('http') ? line : `https://${line}`;
+      const urlString = /^[a-z]+:\/\//i.test(line) ? line : `https://${line}`;
       const parsed = new URL(urlString);
       
       const parsedProto = parsed.protocol.replace(':', '');

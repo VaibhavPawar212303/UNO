@@ -90,7 +90,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
     }
   };
 
-  const isHost = players.length > 0 && players[0].id === myPlayerId;
+  const isHost = players.find((p) => !p.isBot)?.id === myPlayerId;
 
   return (
     <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-md z-50 flex items-center justify-center p-3 animate-fade-in pointer-events-auto">

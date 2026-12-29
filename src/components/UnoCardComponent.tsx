@@ -223,6 +223,16 @@ export const UnoCardComponent: React.FC<UnoCardComponentProps> = ({
   return (
     <motion.div
       id={card.id}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick && !disabled ? 0 : undefined}
+      aria-label={`${card.protocol} ${valueLabel} ${card.domain}`}
+      aria-disabled={onClick ? disabled : undefined}
+      onKeyDown={(e: React.KeyboardEvent) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !disabled && onClick) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
       whileHover={!disabled && size !== 'hand' ? { y: -12, scale: 1.04, zIndex: 11 } : {}}
       onClick={() => {
         if (!disabled && onClick) onClick();

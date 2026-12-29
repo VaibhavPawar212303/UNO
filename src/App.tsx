@@ -37,7 +37,7 @@ import { ColorChooserDialog } from './components/ColorChooserDialog';
 
 // Firebase Integrations
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
-import { doc, setDoc, updateDoc, getDoc, getDocFromServer, onSnapshot } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, getDoc, getDocFromServer, onSnapshot, arrayUnion } from 'firebase/firestore';
 import { PrivateRoomDialog } from './components/PrivateRoomDialog';
 import { Network } from 'lucide-react';
 
@@ -148,6 +148,9 @@ const BOT_IDENTITIES = [
   { name: 'SpannerDB', avatar: '🧱', description: 'Spanning database - horizontal shard leader.' },
   { name: 'WebRTCPeer', avatar: '📡', description: 'Real-time media tunnel - P2P stream.' },
 ];
+
+// The first human still in the room hosts it: runs the bots, the timer and relaunches
+const hostIdOf = (list: Player[]) => list.find((p) => !p.isBot)?.id;
 
 export default function App() {
   const [deck, setDeck] = useState<UnoCard[]>([]);
@@ -266,8 +269,8 @@ export default function App() {
             ];
 
             await updateDoc(roomRef, {
-              players: nextPlayers,
-              logs: updatedLogs,
+              players: arrayUnion(guestPlayer),
+              logs: arrayUnion(updatedLogs[updatedLogs.length - 1]),
               updatedAt: new Date().toISOString()
             });
 
@@ -372,8 +375,8 @@ export default function App() {
               ];
 
               await updateDoc(roomRef, {
-                players: nextPlayers,
-                logs: updatedLogs,
+                players: arrayUnion(guestPlayer),
+                logs: arrayUnion(updatedLogs[updatedLogs.length - 1]),
                 updatedAt: new Date().toISOString()
               });
 
@@ -450,6 +453,12 @@ export default function App() {
   const roomIdRef = useRef<string>(roomId);
   roomIdRef.current = roomId;
 
+  const logsRef = useRef<GameLog[]>(logs);
+  logsRef.current = logs;
+
+  const unoDeclaredRef = useRef(unoDeclared);
+  unoDeclaredRef.current = unoDeclared;
+
   const myIndexRef = useRef<number>(myIndex);
   myIndexRef.current = myIndex;
 
@@ -472,6 +481,7 @@ export default function App() {
     if (!isMultiplayer || !roomId) return;
 
     const roomRef = doc(db, 'rooms', roomId);
+    let lastStatus = '';
     const unsubscribe = onSnapshot(roomRef, (snapshot) => {
       if (!snapshot.exists()) return;
       const data = snapshot.data();
@@ -510,6 +520,15 @@ export default function App() {
       }
       if (data.status) {
         setGameStatus(data.status);
+        if (data.status !== lastStatus) {
+          lastStatus = data.status;
+          setIsRoomDialogOpen(data.status === 'setup');
+        }
+        if (data.status !== 'playing') {
+          setDrawnPlayableCard(null);
+          setPendingWildCard(null);
+          setIsColorChooserOpen(false);
+        }
       }
       if (data.winnerId !== undefined) {
         setWinner(data.winnerId);
@@ -541,6 +560,29 @@ export default function App() {
 
     return () => unsubscribe();
   }, [isMultiplayer, roomId, myPlayerId]);
+
+  const dealTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Drop whatever game is on screen (bots, hands, running deal) before entering or leaving a room
+  const resetLocalGame = (roster: Player[]) => {
+    if (dealTimerRef.current) clearInterval(dealTimerRef.current);
+    if (botTimerRef.current) clearTimeout(botTimerRef.current);
+    setIsDealing(false);
+    setIsBotThinking(false);
+    setGameStatus('setup');
+    updatePlayers(roster);
+    updateDeck([]);
+    updateDiscardPile([]);
+    setWinner(null);
+    setUnoDeclared({});
+    setDrawnPlayableCard(null);
+    setPendingWildCard(null);
+    setIsColorChooserOpen(false);
+    setActiveSpeech({});
+    setSecondsElapsed(0);
+    setTimeLimitMinutes(0);
+    setGameStartedAt(null);
+  };
 
   const handleCreateRoom = async (totalPlayersCount: number, fillWithBots: boolean, speed: number, timeLimitMin: number) => {
     const generatedRoomId = Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -586,6 +628,7 @@ export default function App() {
     try {
       const roomRef = doc(db, 'rooms', generatedRoomId);
       await setDoc(roomRef, initialRoomData);
+      resetLocalGame([hostPlayer]);
 
       setRoomId(generatedRoomId);
       setIsMultiplayer(true);
@@ -657,11 +700,12 @@ export default function App() {
       ];
 
       await updateDoc(roomRef, {
-        players: nextPlayers,
-        logs: updatedLogs,
+        ...(existingIdx === -1 && { players: arrayUnion(nextPlayers[assignedIndex]) }),
+        logs: arrayUnion(updatedLogs[updatedLogs.length - 1]),
         updatedAt: new Date().toISOString()
       });
 
+      resetLocalGame(nextPlayers);
       setRoomId(cleanedRoomId);
       setIsMultiplayer(true);
       setMyIndex(assignedIndex);
@@ -705,6 +749,11 @@ export default function App() {
             analytics: { cardsPlayed: 0, cardsDrawn: 0, skipsReceived: 0 },
           });
         }
+      }
+
+      if (activePlayers.length < 2) {
+        alert('At least 2 players are needed. Invite a friend, or create a room with bots.');
+        return;
       }
 
       // Base protocol compilation
@@ -782,14 +831,14 @@ export default function App() {
     }
   };
 
-  const handleLeaveRoom = () => {
+  const handleLeaveRoom = async () => {
+    const leavingRoomId = roomId;
+    isMultiplayerRef.current = false;
     setIsMultiplayer(false);
     setRoomId('');
     setMyIndex(-1);
     myIndexRef.current = -1;
-    setPlayers([]);
-    setDeck([]);
-    setDiscardPile([]);
+    resetLocalGame([]); // back to the start menu
     setIsRoomDialogOpen(false);
     localStorage.removeItem('url_uno_active_room_id');
     if (typeof window !== 'undefined') {
@@ -797,7 +846,20 @@ export default function App() {
       window.history.replaceState(null, '', cleanUrl);
     }
     addLog('warn', `[SYSTEM] Disconnected raw socket links. Resumed sandboxed offline CPU terminal.`);
-    startNewGame(botCount, botSpeedMs, customUrlsInput);
+
+    if (!leavingRoomId) return;
+    try {
+      const roomRef = doc(db, 'rooms', leavingRoomId);
+      const data = (await getDoc(roomRef)).data();
+      if (!data) return;
+      const remaining = data.status === 'setup'
+        ? data.players.filter((p: Player) => p.id !== myPlayerId)
+        : data.players.map((p: Player) => (p.id === myPlayerId ? { ...p, isBot: true } : p));
+      await updateDoc(roomRef, { players: remaining, updatedAt: new Date().toISOString() });
+    } catch (err) {
+      console.error('Could not leave room cleanly', err);
+    }
+
   };
 
   // Wrapper utilities to keep both state and synchronous refs perfectly in sync:
@@ -867,6 +929,8 @@ export default function App() {
     if (botTimerRef.current) {
       clearTimeout(botTimerRef.current);
     }
+
+    if (dealTimerRef.current) clearInterval(dealTimerRef.current);
 
     let loadedDeck: UnoCard[] = [];
     let logsStarted: string[] = [];
@@ -985,7 +1049,7 @@ export default function App() {
 
     // Sequentially distribute cards step-by-step
     let currentStep = 0;
-    const dealTimer = setInterval(() => {
+    const dealTimer = dealTimerRef.current = setInterval(() => {
       if (currentStep >= cardsToDeal.length) {
         clearInterval(dealTimer);
         setIsDealing(false);
@@ -1050,7 +1114,7 @@ export default function App() {
       writeRoomSync({
         winnerId: bestPlayer.id,
         status: 'game-over',
-        logs: [...logs, nextLogItem]
+        logs: [...logsRef.current, nextLogItem]
       });
     }
   };
@@ -1079,7 +1143,7 @@ export default function App() {
           clearInterval(interval);
           
           // Check if we are host or off-line
-          const isHost = !isMultiplayer || (playersRef.current.length > 0 && playersRef.current[0].id === myPlayerId);
+          const isHost = !isMultiplayer || hostIdOf(playersRef.current) === myPlayerId;
           if (isHost) {
             handleTimeoutGameOver();
           }
@@ -1134,17 +1198,16 @@ export default function App() {
     
     // If deck is depleted, recycle discard pile (keeping the top card)
     if (currentDeck.length < count) {
-      if (discarded.length > 0) {
+      if (discarded.length > 1) {
         const topDiscardCard = discarded.pop()!;
-        const recycledCards = shuffleDeck([...discarded]);
+        const recycledCards = shuffleDeck(discarded);
         currentDeck = [...currentDeck, ...recycledCards];
         discarded = [topDiscardCard];
         addLog('warn', `[SYSTEM] Deck buffer empty! Recycled ${recycledCards.length} played packets from gateway cache.`);
-      } else {
-        // Fallback if discard pile is empty too
-        const fallbackCards = shuffleDeck(generateDefaultDeck());
-        currentDeck = [...currentDeck, ...fallbackCards];
-        addLog('warn', `[SYSTEM] Deck buffer empty and no cache available! Provisioned fallback routing packets.`);
+      }
+      if (currentDeck.length < count) {
+        currentDeck = [...currentDeck, ...shuffleDeck(generateDefaultDeck())];
+        addLog('warn', `[SYSTEM] Deck buffer low! Provisioned fallback routing packets.`);
       }
     }
 
@@ -1201,7 +1264,7 @@ export default function App() {
       if (isMultiplayerRef.current) {
         writeRoomSync({
           unoDeclared: updatedUno,
-          logs: [...logs, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'success', message: detailMsg }]
+          logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'success', message: detailMsg }]
         });
       }
     } else {
@@ -1214,10 +1277,11 @@ export default function App() {
   const handleCatchUnoLiar = () => {
     let caughtLiar = false;
     let nextUnoDeclared = { ...unoDeclared };
+    const me = isMultiplayerRef.current ? myIndexRef.current : 0;
 
     players.forEach((player, idx) => {
       // Human/User caught an opponent/bot with 1 card who neglected to declare UNO
-      if (player.cards.length === 1 && !unoDeclared[player.id]) {
+      if (idx !== me && player.cards.length === 1 && !unoDeclared[player.id]) {
         caughtLiar = true;
         const alertMsg = `[FIREWALL ALERT] Player caught Server ${player.name} leaking open sockets! Injecting 2 packet drops.`;
         addLog('danger', alertMsg);
@@ -1236,7 +1300,7 @@ export default function App() {
             discardPile: discardPileRef.current,
             players: playersRef.current,
             unoDeclared: nextUnoDeclared,
-            logs: [...logs, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'danger', message: alertMsg }]
+            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'danger', message: alertMsg }]
           });
         }
       }
@@ -1252,7 +1316,7 @@ export default function App() {
   const playCardFromHand = (playerIndex: number, cardId: string, chosenProtocol?: Exclude<Protocol, 'wild'>) => {
     const localPlayerIdx = isMultiplayerRef.current ? myIndexRef.current : 0;
     const activePlayer = playersRef.current[playerIndex];
-    if (!activePlayer) return;
+    if (!activePlayer || currentPlayerIndexRef.current !== playerIndex) return;
 
     const cardIndex = activePlayer.cards.findIndex((c) => c.id === cardId);
     if (cardIndex === -1) {
@@ -1318,13 +1382,9 @@ export default function App() {
     playSound('play');
 
     // Reset target UNO warning state if card count remains larger than 1
-    if (nextHand.length > 1) {
-      setUnoDeclared((prev) => {
-        const copy = { ...prev };
-        delete copy[activePlayer.id];
-        return copy;
-      });
-    }
+    const nextUnoDeclared = { ...unoDeclaredRef.current };
+    delete nextUnoDeclared[activePlayer.id];
+    setUnoDeclared(nextUnoDeclared);
 
     // Check Win condition instantly
     if (nextHand.length === 0) {
@@ -1332,6 +1392,13 @@ export default function App() {
       setWinner(activePlayer.id);
       setGameStatus('game-over');
       playSound('success');
+      writeRoomSync({
+        deck: deckRef.current,
+        discardPile: discardPileRef.current,
+        players: playersRef.current,
+        winnerId: activePlayer.id,
+        status: 'game-over',
+      });
       return;
     }
 
@@ -1386,7 +1453,6 @@ export default function App() {
     updateActiveProtocol(nextProtocol);
     updateCurrentPlayerIndex(nextIndex);
 
-    let nextUnoDeclared = { ...unoDeclared };
     if (nextHand.length === 1) {
        if (activePlayer.isBot) {
         // 85% chance bot declares UNO instantly
@@ -1414,8 +1480,6 @@ export default function App() {
         message: labelInfo
       };
       
-      const isGameOver = nextHand.length === 0;
-
       writeRoomSync({
         deck: deckRef.current,
         discardPile: [...discardPileRef.current],
@@ -1424,9 +1488,7 @@ export default function App() {
         gameDirection: nextDirection,
         activeProtocol: nextProtocol,
         unoDeclared: nextUnoDeclared,
-        winnerId: isGameOver ? activePlayer.id : null,
-        status: isGameOver ? 'game-over' : 'playing',
-        logs: [...logs, nextLogItem]
+        logs: [...logsRef.current, nextLogItem]
       });
     }
   };
@@ -1455,7 +1517,7 @@ export default function App() {
             deck: deckRef.current,
             discardPile: discardPileRef.current,
             players: playersRef.current,
-            logs: [...logs, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: detailLog }]
+            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: detailLog }]
           });
         }
       } else {
@@ -1468,7 +1530,7 @@ export default function App() {
             discardPile: discardPileRef.current,
             players: playersRef.current,
             currentPlayerIndex: nextIndex,
-            logs: [...logs, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: detailLog }]
+            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: detailLog }]
           });
         }
       }
@@ -1488,7 +1550,7 @@ export default function App() {
     if (isMultiplayerRef.current) {
       writeRoomSync({
         currentPlayerIndex: nextIndex,
-        logs: [...logs, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: detailLog }]
+        logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: detailLog }]
       });
     }
   };
@@ -1535,8 +1597,7 @@ export default function App() {
 
     // MULTIPLAYER CONSTRAINT: Only the room host executes bot decisions!
     if (isMultiplayerRef.current) {
-      const hostId = playersRef.current[0]?.id;
-      if (myPlayerId !== hostId) {
+      if (myPlayerId !== hostIdOf(playersRef.current)) {
         setIsBotThinking(true);
         return;
       }
@@ -1559,7 +1620,7 @@ export default function App() {
     return () => {
       if (botTimerRef.current) clearTimeout(botTimerRef.current);
     };
-  }, [currentPlayerIndex, gameStatus, turnCounter, botSpeedMs, isMultiplayer, myPlayerId, isDealing]);
+  }, [currentPlayerIndex, gameStatus, turnCounter, botSpeedMs, isMultiplayer, myPlayerId, isDealing, players[currentPlayerIndex]?.isBot, hostIdOf(players)]);
 
   // Execute bot card mechanics
   const executeBotMove = () => {
@@ -1621,7 +1682,7 @@ export default function App() {
             discardPile: discardPileRef.current,
             players: updatedPlayersPass,
             currentPlayerIndex: nextIndex,
-            logs: [...logs, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: `Server ${botPlayer.name} passed loop turn.` }]
+            logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'info', message: `Server ${botPlayer.name} passed loop turn.` }]
           });
         }
       }
@@ -1964,15 +2025,14 @@ export default function App() {
               >
                 {/* Active spoken speech bubble overlay */}
                 {activeSpeech[oppPlayer.id] && (
-                  <div className="absolute bottom-18 left-1/2 -translate-x-1/2 bg-black text-white font-sans font-black text-[10px] px-2.5 py-1.5 rounded-xl shadow-xl border-2 border-slate-900 animate-bounce whitespace-nowrap z-50">
+                  <div className="absolute top-full mt-1 left-1/2 -translate-x-1/2 bg-black text-white font-sans font-black text-[10px] px-2.5 py-1.5 rounded-xl shadow-xl border-2 border-slate-900 animate-bounce whitespace-nowrap z-50">
                     {activeSpeech[oppPlayer.id]}
-                    <div className="absolute top-[96%] left-1/2 -translate-x-1/2 w-2 h-2 bg-black border-r-2 border-b-2 border-slate-900 rotate-45" />
                   </div>
                 )}
                 
                 {/* Speech status description */}
                 {!activeSpeech[oppPlayer.id] && oppPlayer.statusMsg && isActiveTurn && (
-                  <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-950/85 border border-slate-700 text-[10px] sm:text-xs px-2 py-0.5 rounded shadow text-slate-300 font-mono whitespace-nowrap max-w-[130px] truncate">
+                  <div className="absolute top-full mt-1 left-1/2 z-30 -translate-x-1/2 bg-slate-950/85 border border-slate-700 text-[10px] sm:text-xs px-2 py-0.5 rounded shadow text-slate-300 font-mono whitespace-nowrap max-w-[130px] truncate">
                     {oppPlayer.statusMsg}
                   </div>
                 )}
@@ -2002,6 +2062,15 @@ export default function App() {
           });
         })()}
 
+
+        {gameStatus === 'playing' && !isDealing && players.some((p, i) => i !== localPlayerIdx && p.cards.length === 1 && !unoDeclared[p.id]) && (
+          <button
+            onClick={handleCatchUnoLiar}
+            className="absolute right-3 bottom-24 z-40 px-4 py-2 rounded-full bg-rose-600 border-2 border-white text-white text-xs font-black uppercase shadow-lg animate-pulse cursor-pointer"
+          >
+            Catch!
+          </button>
+        )}
 
         {/* ---------- SPEAKER MUTE AUDIO BUTTON ---------- */}
         <div className="absolute right-3 top-16 z-30">
@@ -2041,7 +2110,7 @@ export default function App() {
             const isYourTurn = currentPlayerIndex === localPlayerIdx;
 
             return (
-              <div className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[520px] md:max-w-[760px] min-w-0 mb-0 relative group z-30">
+              <div className="pointer-events-auto flex flex-col items-center w-full max-w-[300px] sm:max-w-[520px] md:max-w-[880px] min-w-0 mb-0 relative group z-30">
                 {/* Actively spoken quote speech bubble overlay */}
                 {activeSpeech[humanPlayerObj.id] && (
                   <div className="absolute bottom-[235px] left-1/2 -translate-x-1/2 bg-black text-white font-sans font-black text-[11px] px-3.5 py-1.5 rounded-xl shadow-xl border-2 border-slate-900 animate-bounce whitespace-nowrap z-50">
@@ -2162,6 +2231,10 @@ export default function App() {
               </button>
               <GameSettingsComponent
                 onStartGame={(b, s, u) => {
+                  if (isMultiplayer) handleLeaveRoom();
+                  setBotCount(b);
+                  setBotSpeedMs(s);
+                  setCustomUrlsInput(u ?? '');
                   startNewGame(b, s, u);
                   setIsSettingsOpen(false);
                 }}
@@ -2192,14 +2265,14 @@ export default function App() {
 
         {/* 3. DRAWN PLAYABLE CARD DRAWER ALERT */}
         {drawnPlayableCard && (
-          <div className="absolute top-[75%] left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-905/95 backdrop-blur border border-indigo-500/50 rounded-2xl p-3 flex flex-col items-center justify-between gap-2.5 animate-bounce z-40 shadow-xl pointer-events-auto relative">
+          <div className="absolute top-[62%] left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-900/95 backdrop-blur border border-indigo-500/50 rounded-2xl p-3 flex flex-col items-center justify-between gap-2.5 z-40 shadow-xl pointer-events-auto">
             <div className="text-center">
               <span className="text-[10px] font-mono text-indigo-300 block mb-0.5">HOT_PACKET COMPILING MATCH</span>
               <span className="text-xs font-sans font-bold text-white truncate max-w-[280px] block leading-snug">{drawnPlayableCard.url}</span>
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => playCardFromHand(0, drawnPlayableCard.id)}
+                onClick={() => playCardFromHand(localPlayerIdx, drawnPlayableCard.id)}
                 className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white font-mono text-[10px] font-bold rounded-lg cursor-pointer shadow transition-all uppercase"
               >
                 Post Card
@@ -2230,13 +2303,13 @@ export default function App() {
               <button
                 key={txt}
                 onClick={() => {
-                  triggerSpeech('human', txt);
+                  triggerSpeech(players[localPlayerIdx]?.id ?? 'human', txt);
                   setIsChatOpen(false);
                   
                   // Let a random opponent response back over the network handshaking!
                   setTimeout(() => {
-                    const randomBotIdx = 1 + Math.floor(Math.random() * (players.length - 1));
-                    const randomBot = players[randomBotIdx];
+                    const bots = players.filter((p) => p.isBot);
+                    const randomBot = bots[Math.floor(Math.random() * bots.length)];
                     if (randomBot) {
                       const responses = [
                         "404 Server Not Found! 😂",
@@ -2366,11 +2439,11 @@ export default function App() {
               </div>
 
               <h2 className="text-base font-black font-mono tracking-tight text-white mb-1">
-                GATEWAY_CLOSE_OK ({winner === 'human' ? 'YOU WON!' : 'SERVER CLUSTER WON!'})
+                GATEWAY_CLOSE_OK ({winner === players[localPlayerIdx]?.id ? 'YOU WON!' : 'SERVER CLUSTER WON!'})
               </h2>
               
               <p className="max-w-md mx-auto text-[10px] text-slate-400 font-mono leading-relaxed mb-4">
-                {winner === 'human' 
+                {winner === players[localPlayerIdx]?.id
                   ? 'All local client packets safely routed and resolved through global DNS headers! Excellent deployment!' 
                   : 'A remote server cluster successfully cleared its buffer before local clients could resolve!'}
               </p>
@@ -2383,7 +2456,7 @@ export default function App() {
                 </div>
                 <div>
                   <span className="text-slate-500">Your Plays:</span>{' '}
-                  <span className="text-slate-200 font-bold">{players[0]?.analytics?.cardsPlayed || 0} pkts</span>
+                  <span className="text-slate-200 font-bold">{players[localPlayerIdx]?.analytics?.cardsPlayed || 0} pkts</span>
                 </div>
                 <div>
                   <span className="text-slate-500">Turn ticks:</span>{' '}
@@ -2395,11 +2468,21 @@ export default function App() {
                 </div>
               </div>
 
+              {isMultiplayer && hostIdOf(players) !== myPlayerId ? (
+                <p className="text-xs text-slate-300 mb-2">Waiting for the host to start the next round...</p>
+              ) : (
+                <button
+                  onClick={() => (isMultiplayer ? handleLaunchRoomGame() : startNewGame(botCount, botSpeedMs, customUrlsInput))}
+                  className="py-2 px-5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white font-mono font-bold text-xs rounded-xl cursor-pointer shadow-lg hover:shadow-indigo-500/20"
+                >
+                  Play again
+                </button>
+              )}
               <button
-                onClick={() => startNewGame(botCount, botSpeedMs, customUrlsInput)}
-                className="py-2 px-5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white font-mono font-bold text-xs rounded-xl cursor-pointer shadow-lg hover:shadow-indigo-500/20"
+                onClick={() => (isMultiplayer ? handleLeaveRoom() : resetLocalGame([]))}
+                className="block mx-auto mt-2 text-xs text-slate-300 underline cursor-pointer"
               >
-                REDEPLOY SERVER GATEWAYS
+                Main menu
               </button>
             </div>
           </div>
