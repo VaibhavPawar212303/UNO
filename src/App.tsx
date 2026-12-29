@@ -1474,7 +1474,8 @@ export default function App() {
     updateActiveColor(nextColor);
     updateCurrentPlayerIndex(nextIndex);
 
-    const nextChallenge = cardToPlay.type === 'wild4' ? { by: activePlayer.id, bluff } : null;
+    // A +4 stacked on a +4 had no other choice, so only a fresh one can be challenged
+    const nextChallenge = cardToPlay.type === 'wild4' && nextPending === 4 ? { by: activePlayer.id, bluff } : null;
     updateChallenge(nextChallenge);
 
     let nextTarget: string | null = null;
@@ -1715,7 +1716,7 @@ export default function App() {
     }
 
     // With nothing to stack, sometimes call the bluff
-    const canStack = playersRef.current[botIndex].cards.some((c) => c.type === 'draw2' || c.type === 'wild4');
+    const canStack = playersRef.current[botIndex].cards.some((c) => canPlayCard(c, discardPileRef.current[discardPileRef.current.length - 1], activeColorRef.current, pendingDrawRef.current));
     if (challengeRef.current && !canStack && Math.random() < 0.3 && !challengeWildFour(botIndex)) return;
 
     const botPlayer = playersRef.current[botIndex];
