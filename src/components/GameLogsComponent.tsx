@@ -57,7 +57,7 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
       <div className="flex items-center justify-between px-4 py-2 bg-slate-900 border-b border-slate-800">
         <div className="flex items-center gap-2">
           <Terminal className="w-4 h-4 text-emerald-400 animate-pulse" />
-          <span className="text-xs font-mono font-bold text-slate-200 tracking-wider">
+          <span className="text-xs font-sans font-bold text-slate-200 tracking-wider">
             Game log
           </span>
         </div>
@@ -69,7 +69,7 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
             <button
               onClick={onClearLogs}
               title="Clear log"
-              className="ml-2 font-mono text-[10px] text-slate-500 hover:text-slate-300 transition-colors uppercase border border-slate-800 hover:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer"
+              className="ml-2 font-sans text-[10px] text-slate-500 hover:text-slate-300 transition-colors uppercase border border-slate-800 hover:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer"
             >
               Clear
             </button>
@@ -80,7 +80,7 @@ export const GameLogsComponent: React.FC<GameLogsComponentProps> = ({ logs, onCl
       {/* Console Log Feed */}
       <div
         ref={containerRef}
-        className="flex-1 p-4 overflow-y-auto space-y-1.5 min-h-[160px] max-h-[300px] sm:max-h-none font-mono text-[11px] leading-relaxed scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent"
+        className="flex-1 p-4 overflow-y-auto space-y-1.5 min-h-[160px] max-h-[300px] sm:max-h-none font-sans text-[11px] leading-relaxed scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent"
       >
         {logs.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-600 italic">

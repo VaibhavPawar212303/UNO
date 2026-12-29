@@ -102,14 +102,14 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
         {/* Close Button / Leave Button */}
         <div className="flex justify-between items-center px-5 pt-4 pb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">
-            <Radio className="w-5 h-5 text-indigo-400 animate-pulse" />
-            <h2 className="text-sm sm:text-base font-mono font-black uppercase tracking-wider text-white">
+            <Radio className="w-5 h-5 text-sky-400 animate-pulse" />
+            <h2 className="text-sm sm:text-base font-sans font-black uppercase tracking-wider text-white">
               {isMultiplayer ? 'Your room' : 'Play with friends'}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="text-xs font-mono px-2.5 py-1 text-slate-400 hover:text-white border border-slate-700 hover:border-slate-600 rounded-lg bg-slate-950/50 cursor-pointer"
+            className="text-xs font-sans px-2.5 py-1 text-slate-400 hover:text-white border border-slate-700 hover:border-slate-600 rounded-lg bg-slate-950/50 cursor-pointer"
           >
             ✕ CLOSE
           </button>
@@ -121,23 +121,23 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
           {/* 1. Name & Avatar Selection (Only visible if not actively in an multiplayer lobby already) */}
           {!isMultiplayer && (
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+              <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5" /> Your player
               </span>
               
               <div className="space-y-1.5">
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-semibold">Name</label>
+                <label className="text-[10px] font-sans text-slate-400 uppercase font-semibold">Name</label>
                 <input
                   type="text"
                   maxLength={15}
                   value={userName}
                   onChange={(e) => onChangeUserName(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-sans font-bold text-slate-100 focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-sans font-bold text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-semibold block">Avatar</label>
+                <label className="text-[10px] font-sans text-slate-400 uppercase font-semibold block">Avatar</label>
                 <div className="grid grid-cols-5 gap-1.5 pt-0.5">
                   {AVAILABLE_AVATARS.map((avatar) => (
                     <button
@@ -145,7 +145,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                       onClick={() => onChangeUserAvatar(avatar.char)}
                       className={`text-xl p-1.5 rounded-xl border transition-all cursor-pointer hover:bg-slate-900 ${
                         userAvatar === avatar.char
-                          ? 'bg-indigo-500/20 border-indigo-500 shadow-md scale-103'
+                          ? 'bg-sky-500/20 border-sky-500 shadow-md scale-103'
                           : 'bg-slate-900/40 border-slate-800 text-slate-400'
                       }`}
                     >
@@ -159,7 +159,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
 
           {/* 2. Multiplayer Active Room Lobby Screen */}
           {isMultiplayer ? (
-            <div className="space-y-4 font-mono">
+            <div className="space-y-4 font-sans">
               
               {/* Connection Status Card */}
               <div className="bg-slate-950 p-4 border border-slate-800 rounded-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -175,13 +175,13 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                       {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
                   </div>
-                  <div className="text-[9px] text-indigo-400 font-sans font-semibold">
+                  <div className="text-[9px] text-sky-400 font-sans font-semibold">
                     {copied ? "Full invite link copied!" : "Tap the icon to copy the invite link"}
                   </div>
                 </div>
                 <div className="text-left md:text-right">
                   <div className="text-[10px] text-slate-400 font-semibold tracking-wider">PLAYERS</div>
-                  <div className="text-sm font-black text-indigo-400 flex items-center gap-1.5 md:justify-end">
+                  <div className="text-sm font-black text-sky-400 flex items-center gap-1.5 md:justify-end">
                     <Users className="w-4 h-4" /> {players.length} / 10
                   </div>
                   <div className="text-[9.5px] font-sans text-slate-400 mt-1 font-bold">
@@ -199,7 +199,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                       key={p.id}
                       className={`flex items-center gap-3 p-2.5 rounded-xl border ${
                         p.id === myPlayerId
-                          ? 'bg-indigo-505/20 border-indigo-500/40'
+                          ? 'bg-sky-500/20 border-sky-500/40'
                           : 'bg-slate-950/40 border-slate-800'
                       }`}
                     >
@@ -208,10 +208,10 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                         <div className="text-xs font-sans font-black text-slate-100 truncate flex items-center gap-1.5">
                           {p.name}
                           {p.id === myPlayerId && (
-                            <span className="text-[8px] font-mono px-1 rounded bg-indigo-500/20 text-indigo-300 uppercase scale-90">YOU</span>
+                            <span className="text-[8px] font-sans px-1 rounded bg-sky-500/20 text-sky-300 uppercase scale-90">YOU</span>
                           )}
                         </div>
-                        <div className="text-[8px] font-mono text-slate-400 mt-0.5 uppercase tracking-wide flex items-center gap-1">
+                        <div className="text-[8px] font-sans text-slate-400 mt-0.5 uppercase tracking-wide flex items-center gap-1">
                           {idx === 0 ? <Shield className="w-2.5 h-2.5 text-amber-500" /> : <ArrowRight className="w-2.5 h-2.5" />} 
                           {idx === 0 ? 'Host' : `Player ${idx + 1}`}
                         </div>
@@ -225,7 +225,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
               <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row gap-2">
                 <button
                   onClick={onLeaveRoom}
-                  className="flex-1 py-2 px-4 rounded-xl border border-rose-500/30 hover:border-rose-500 bg-rose-500/10 hover:bg-rose-500 text-rose-300 hover:text-white font-mono text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all uppercase"
+                  className="flex-1 py-2 px-4 rounded-xl border border-rose-500/30 hover:border-rose-500 bg-rose-500/10 hover:bg-rose-500 text-rose-300 hover:text-white font-sans text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all uppercase"
                 >
                   <LogOut className="w-4 h-4" /> Leave room
                 </button>
@@ -233,7 +233,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                 {isHost ? (
                   <button
                     onClick={onLaunchGame}
-                    className="flex-1 py-2 px-4 rounded-xl border-2 border-slate-950 bg-gradient-to-r from-emerald-500 to-green-600 hover:brightness-105 active:scale-[0.99] hover:shadow-lg hover:shadow-emerald-500/20 text-white font-mono text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all uppercase tracking-wider"
+                    className="flex-1 py-2 px-4 rounded-xl border-2 border-slate-950 bg-gradient-to-r from-emerald-500 to-green-600 hover:brightness-105 active:scale-[0.99] hover:shadow-lg hover:shadow-emerald-500/20 text-white font-sans text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all uppercase tracking-wider"
                   >
                     <Play className="w-4 h-4 animate-pulse" /> Start game
                   </button>
@@ -252,9 +252,9 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
               <div className="flex border-b border-slate-800">
                 <button
                   onClick={() => setActiveTab('join')}
-                  className={`flex-1 py-2 font-mono text-xs font-black uppercase tracking-wider border-b-2 cursor-pointer transition-all ${
+                  className={`flex-1 py-2 font-sans text-xs font-black uppercase tracking-wider border-b-2 cursor-pointer transition-all ${
                     activeTab === 'join'
-                      ? 'text-indigo-400 border-indigo-400 bg-gradient-to-t from-indigo-500/5 to-transparent'
+                      ? 'text-sky-400 border-sky-400 bg-gradient-to-t from-sky-500/5 to-transparent'
                       : 'text-slate-500 border-transparent hover:text-slate-350'
                   }`}
                 >
@@ -262,9 +262,9 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                 </button>
                 <button
                   onClick={() => setActiveTab('create')}
-                  className={`flex-1 py-2 font-mono text-xs font-black uppercase tracking-wider border-b-2 cursor-pointer transition-all ${
+                  className={`flex-1 py-2 font-sans text-xs font-black uppercase tracking-wider border-b-2 cursor-pointer transition-all ${
                     activeTab === 'create'
-                      ? 'text-indigo-400 border-indigo-400 bg-gradient-to-t from-indigo-500/5 to-transparent'
+                      ? 'text-sky-400 border-sky-400 bg-gradient-to-t from-sky-500/5 to-transparent'
                       : 'text-slate-500 border-transparent hover:text-slate-350'
                   }`}
                 >
@@ -276,33 +276,33 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
               {activeTab === 'join' ? (
                 <div className="space-y-4 py-1">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-mono text-slate-400 uppercase font-bold block">Enter 6-Character Room Code</label>
+                    <label className="text-[10px] font-sans text-slate-400 uppercase font-bold block">Enter 6-Character Room Code</label>
                     <input
                       type="text"
                       maxLength={6}
                       placeholder="e.g. AB12XY"
                       value={joinCode}
                       onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      className="w-full bg-slate-950 border border-slate-850 rounded-xl px-4 py-3 text-lg font-mono font-bold tracking-widest text-center text-amber-300 uppercase focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                      className="w-full bg-slate-950 border border-slate-850 rounded-xl px-4 py-3 text-lg font-sans font-bold tracking-widest text-center text-amber-300 uppercase focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500"
                     />
                   </div>
 
                   <button
                     onClick={submitJoin}
                     disabled={loading || !joinCode.trim()}
-                    className="w-full py-2.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-650 text-white font-mono font-bold text-xs rounded-xl shadow-lg hover:brightness-105 active:scale-[0.99] cursor-pointer disabled:opacity-50 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 bg-gradient-to-r from-sky-600 via-sky-500 to-sky-650 text-white font-sans font-bold text-xs rounded-xl shadow-lg hover:brightness-105 active:scale-[0.99] cursor-pointer disabled:opacity-50 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5"
                   >
                     Join
                   </button>
                 </div>
               ) : (
-                <div className="space-y-4 py-1 font-mono">
+                <div className="space-y-4 py-1 font-sans">
                   
                   {/* Total Players Selector */}
                   <div className="space-y-2 bg-slate-950/40 p-3 rounded-lg border border-slate-850">
                     <div className="flex justify-between items-center text-[10px] font-bold text-slate-350">
                       <span>PLAYERS</span>
-                      <span className="text-indigo-400 text-xs font-black">{maxPlayers} players</span>
+                      <span className="text-sky-400 text-xs font-black">{maxPlayers} players</span>
                     </div>
                     <div className="flex items-center gap-4">
                       <input
@@ -311,7 +311,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                         max="10"
                         value={maxPlayers}
                         onChange={(e) => setMaxPlayers(parseInt(e.target.value))}
-                        className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                        className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-500"
                       />
                       <span className="text-[11px] text-slate-405 font-bold w-12 text-right">{maxPlayers} max</span>
                     </div>
@@ -321,7 +321,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                   <div className="space-y-2 bg-slate-950/40 p-3 rounded-lg border border-slate-850">
                     <div className="flex justify-between items-center text-[10px] font-bold text-slate-350">
                       <span>TIME LIMIT</span>
-                      <span className="text-indigo-400 text-xs font-black">
+                      <span className="text-sky-400 text-xs font-black">
                         {timeLimit === 0 ? 'Unlimited Playtime' : `${timeLimit} Minutes`}
                       </span>
                     </div>
@@ -333,7 +333,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                           onClick={() => setTimeLimit(t)}
                           className={`py-1.5 px-2 rounded-xl border text-[11px] font-sans font-bold tracking-wider transition-all cursor-pointer text-center ${
                             timeLimit === t
-                              ? 'bg-indigo-500/20 border-indigo-500 text-indigo-300 shadow-md scale-102'
+                              ? 'bg-sky-500/20 border-sky-500 text-sky-300 shadow-md scale-102'
                               : 'bg-slate-900/40 border-slate-800 text-slate-450 hover:text-slate-300 hover:bg-slate-900/65'
                           }`}
                         >
@@ -346,7 +346,7 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                   {/* Bots Toggle */}
                   <div className="flex items-center justify-between p-3.5 bg-slate-950/40 border border-slate-850 rounded-lg">
                     <div className="flex items-center gap-1.5">
-                      <Bot className="w-4 h-4 text-indigo-400" />
+                      <Bot className="w-4 h-4 text-sky-400" />
                       <div className="text-left">
                         <span className="text-[10px] font-bold text-slate-200 uppercase block leading-tight">Fill vacant slots with Bots</span>
                         <span className="text-[9px] text-slate-500 block leading-tight">Computer players take the empty seats</span>
@@ -355,17 +355,17 @@ export const PrivateRoomDialog: React.FC<PrivateRoomDialogProps> = ({
                     <button
                       onClick={() => setFillBots(!fillBots)}
                       className={`w-12 h-6 rounded-full p-0.5 border transition-all cursor-pointer ${
-                        fillBots ? 'bg-indigo-500/20 border-indigo-500 flex justify-end' : 'bg-slate-800 border-slate-700 flex justify-start'
+                        fillBots ? 'bg-sky-500/20 border-sky-500 flex justify-end' : 'bg-slate-800 border-slate-700 flex justify-start'
                       }`}
                     >
-                      <div className={`w-4.5 h-4.5 rounded-full ${fillBots ? 'bg-indigo-400' : 'bg-slate-505'} transition-all`} />
+                      <div className={`w-4.5 h-4.5 rounded-full ${fillBots ? 'bg-sky-400' : 'bg-slate-505'} transition-all`} />
                     </button>
                   </div>
 
                   <button
                     onClick={submitCreate}
                     disabled={loading}
-                    className="w-full py-2.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-650 text-white font-mono font-bold text-xs rounded-xl shadow-lg hover:brightness-105 active:scale-[0.99] cursor-pointer disabled:opacity-50 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 bg-gradient-to-r from-sky-600 via-sky-500 to-sky-650 text-white font-sans font-bold text-xs rounded-xl shadow-lg hover:brightness-105 active:scale-[0.99] cursor-pointer disabled:opacity-50 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5"
                   >
                     Create room
                   </button>

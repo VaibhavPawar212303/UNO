@@ -156,6 +156,9 @@ const hostIdOf = (list: Player[]) => list.find((p) => !p.isBot)?.id;
 const QUICK_MESSAGES = ['Hurry up! ⏰', 'Nice one! 👏', 'Oh no! 😭', 'Take that! 🔥', 'Good luck! 🍀', 'Well played! 🤝'];
 const BOT_REPLIES = ['Ha! 😂', 'Thanks! 🙌', 'Just wait...', 'Not so fast! 😏', 'Oops!'];
 
+const TURN_SECONDS = 30;
+const HOST_GRACE_SECONDS = 5; // then the host moves for a player whose tab is gone
+
 export default function App() {
   const [deck, setDeck] = useState<UnoCard[]>([]);
   const [discardPile, setDiscardPile] = useState<UnoCard[]>([]);
@@ -185,6 +188,8 @@ export default function App() {
     scoresRef.current = next;
     setScores(next);
   };
+  const [turnLeft, setTurnLeft] = useState<number>(TURN_SECONDS);
+  const turnTimeoutRef = useRef<(overdue: number) => void>(() => {});
   const [popupCardId, setPopupCardId] = useState<string>('');
   const [turnCounter, setTurnCounter] = useState<number>(0);
   const [gameDirection, setGameDirection] = useState<'clockwise' | 'counter-clockwise'>('clockwise');
@@ -1536,6 +1541,25 @@ export default function App() {
     });
   };
 
+  // Draw one card and pass, used when the turn clock runs out
+  const drawAndPass = (playerIndex: number) => {
+    updateUnoTarget(null);
+    drawCardForPlayer(playerIndex, 1, true);
+    playSound('draw');
+    const nextIndex = getNextTurnIndex(gameDirectionRef.current, playerIndex, playersRef.current.length);
+    updateCurrentPlayerIndex(nextIndex);
+    const message = `${playersRef.current[playerIndex]?.name} ran out of time`;
+    addLog('warn', message);
+    writeRoomSync({
+      deck: deckRef.current,
+      discardPile: discardPileRef.current,
+      players: playersRef.current,
+      currentPlayerIndex: nextIndex,
+      unoTarget: null,
+      logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'warn', message }],
+    });
+  };
+
   // Human draws card
   const handleHumanDraw = () => {
     const localPlayerIdx = isMultiplayerRef.current ? myIndexRef.current : 0;
@@ -1797,6 +1821,45 @@ export default function App() {
     }
   }, [gameStatus, isDealing, activeColor, isYourTurn]);
 
+  // What happens at 0: finish the choice in progress, otherwise take the penalty or draw one
+  turnTimeoutRef.current = (overdue: number) => {
+    const index = currentPlayerIndexRef.current;
+    const player = playersRef.current[index];
+    if (!player || player.isBot) return;
+    const mine = index === localPlayerIdx;
+    const isHost = isMultiplayer && hostIdOf(playersRef.current) === myPlayerId;
+    if (!mine && !(isHost && overdue >= HOST_GRACE_SECONDS)) return;
+
+    if (mine && pendingWildCard) return resolveWildSelection(selectBotColor(player));
+    if (activeColorRef.current === 'wild') {
+      const color = selectBotColor(player);
+      setIsColorChooserOpen(false);
+      updateActiveColor(color);
+      writeRoomSync({ activeColor: color });
+    }
+    if (mine && drawnPlayableCard) return handleKeepDrawnCard();
+    if (pendingDrawRef.current > 0) return takePenalty(index);
+    drawAndPass(index);
+  };
+
+  // A fresh clock for every turn (a new player, or a new top card when the same player goes again)
+  useEffect(() => {
+    setTurnLeft(TURN_SECONDS);
+    if (gameStatus !== 'playing' || isDealing) return;
+    const deadline = Date.now() + TURN_SECONDS * 1000;
+    let fired = -1;
+    const interval = setInterval(() => {
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      setTurnLeft(Math.max(0, left));
+      // once at 0, and once more after the grace period for the host
+      if (left <= 0 && (fired < 0 || (fired < HOST_GRACE_SECONDS && -left >= HOST_GRACE_SECONDS))) {
+        fired = -left;
+        turnTimeoutRef.current(fired);
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [gameStatus, isDealing, currentPlayerIndex, topDiscardCard?.id]);
+
   useEffect(() => {
     setPopupCardId('');
     if (gameStatus !== 'playing' || discardPile.length < 2 || !topDiscardCard || topDiscardCard.type === 'number') return;
@@ -1844,7 +1907,7 @@ export default function App() {
             {/* Ticking Timer capsule */}
             <div className="bg-gradient-to-b from-amber-300 to-orange-500 border-2 border-slate-900 text-slate-950 rounded-full flex items-center gap-1.5 px-3 py-1 sm:py-1.5 shadow-md select-none">
               <Clock className="w-3.5 h-3.5 text-slate-950 animate-pulse" />
-              <span className="text-[10px] sm:text-xs font-black tracking-wider font-mono leading-none">
+              <span className="text-[10px] sm:text-xs font-black tracking-wider font-sans leading-none">
                 {formatTimerResult(secondsElapsed)}
               </span>
             </div>
@@ -1898,10 +1961,20 @@ export default function App() {
                     transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }}
                     className="w-10 h-10 rounded-full border-4 border-amber-400/10 border-t-amber-400 mb-3 shadow-[0_0_15px_rgba(245,158,11,0.25)]"
                   />
-                  <span className="text-[10px] sm:text-[11px] font-mono text-amber-400 font-extrabold uppercase tracking-widest animate-pulse leading-none">
+                  <span className="text-[10px] sm:text-[11px] font-sans text-amber-400 font-extrabold uppercase tracking-widest animate-pulse leading-none">
                     Dealing...
                   </span>
                 </div>
+              )}
+
+              {gameStatus === 'playing' && (
+                <motion.div
+                  key={gameDirection}
+                  aria-hidden="true"
+                  animate={{ rotate: gameDirection === 'clockwise' ? 360 : -360 }}
+                  transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
+                  className="absolute w-40 h-40 sm:w-52 sm:h-52 rounded-full border-4 border-dashed border-white/15 pointer-events-none"
+                />
               )}
 
               {/* Draw and Discard deck central panel */}
@@ -1926,8 +1999,8 @@ export default function App() {
                     <UnoCardComponent card={{} as UnoCard} faceDown={true} size="sm" />
                     
                     {isYourTurn && !drawnPlayableCard && (
-                      <div className="absolute inset-0 bg-indigo-500/10 hover:bg-transparent rounded-lg flex items-center justify-center transition-colors pointer-events-none">
-                        <span className="bg-slate-950/95 border border-amber-400 text-amber-400 text-[8px] font-mono px-1.5 py-0.5 rounded font-black uppercase tracking-wider shadow animate-bounce">
+                      <div className="absolute inset-0 bg-sky-500/10 hover:bg-transparent rounded-lg flex items-center justify-center transition-colors pointer-events-none">
+                        <span className="bg-slate-950/95 border border-amber-400 text-amber-400 text-[8px] font-sans px-1.5 py-0.5 rounded font-black uppercase tracking-wider shadow animate-bounce">
                           {pendingDraw > 0 ? `Take ${pendingDraw}` : 'Draw'}
                         </span>
                       </div>
@@ -1954,7 +2027,7 @@ export default function App() {
                       <UnoCardComponent card={topDiscardCard} size="sm" disabled={true} />
                     </div>
                   ) : (
-                    <div className="w-16 sm:w-24 h-24 sm:h-36 rounded-xl border-2 border-dashed border-slate-400/50 flex items-center justify-center text-slate-850 font-mono text-xs select-none">
+                    <div className="w-16 sm:w-24 h-24 sm:h-36 rounded-xl border-2 border-dashed border-slate-400/50 flex items-center justify-center text-slate-850 font-sans text-xs select-none">
                       Empty
                     </div>
                   )}
@@ -1965,6 +2038,16 @@ export default function App() {
               {/* Turn, colour and direction in one place */}
               {gameStatus === 'playing' && players[currentPlayerIndex] && (
                 <div role="status" className="absolute -bottom-9 flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/50 border border-white/20 text-xs font-bold text-white whitespace-nowrap">
+                  {!players[currentPlayerIndex].isBot && !isDealing && (
+                    <span
+                      role="timer"
+                      aria-label={`${turnLeft} seconds left`}
+                      className={`-ml-3 w-9 h-9 rounded-full grid place-items-center ${turnLeft <= 10 ? 'animate-pulse' : ''}`}
+                      style={{ background: `conic-gradient(${turnLeft <= 10 ? '#f43f5e' : '#fbbf24'} ${(turnLeft / TURN_SECONDS) * 360}deg, rgba(255,255,255,0.15) 0)` }}
+                    >
+                      <span className="w-7 h-7 rounded-full bg-slate-950 grid place-items-center text-[11px] tabular-nums">{turnLeft}</span>
+                    </span>
+                  )}
                   <span className={isYourTurn ? 'text-amber-300' : ''}>
                     {isYourTurn ? 'Your turn' : `${players[currentPlayerIndex].name}'s turn`}
                   </span>
@@ -2070,7 +2153,7 @@ export default function App() {
                 
                 {/* Speech status description */}
                 {!activeSpeech[oppPlayer.id] && oppPlayer.statusMsg && isActiveTurn && (
-                  <div className="absolute top-full mt-1 left-1/2 z-30 -translate-x-1/2 bg-slate-950/85 border border-slate-700 text-[10px] sm:text-xs px-2 py-0.5 rounded shadow text-slate-300 font-mono whitespace-nowrap max-w-[130px] truncate">
+                  <div className="absolute top-full mt-1 left-1/2 z-30 -translate-x-1/2 bg-slate-950/85 border border-slate-700 text-[10px] sm:text-xs px-2 py-0.5 rounded shadow text-slate-300 font-sans whitespace-nowrap max-w-[130px] truncate">
                     {oppPlayer.statusMsg}
                   </div>
                 )}
@@ -2201,7 +2284,7 @@ export default function App() {
                     })}
                   </div>
                   {humanPlayerObj.cards?.length === 0 && (
-                    <div className="w-48 h-20 flex items-center justify-center border border-dashed border-slate-700 rounded-xl text-slate-500 font-mono text-xs mb-3">
+                    <div className="w-48 h-20 flex items-center justify-center border border-dashed border-slate-700 rounded-xl text-slate-500 font-sans text-xs mb-3">
                       Awaiting connection...
                     </div>
                   )}
@@ -2245,7 +2328,7 @@ export default function App() {
             <div className="w-full max-w-sm rounded-[24px] border-4 border-slate-800 shadow-2xl relative bg-slate-900 border border-slate-800 p-1">
               <button 
                 onClick={() => setIsSettingsOpen(false)}
-                className="absolute top-4 right-4 text-slate-400 hover:text-white font-mono text-[10px] font-bold cursor-pointer border border-slate-700/80 rounded-lg px-2 py-1 bg-slate-950/60 z-20"
+                className="absolute top-4 right-4 text-slate-400 hover:text-white font-sans text-[10px] font-bold cursor-pointer border border-slate-700/80 rounded-lg px-2 py-1 bg-slate-950/60 z-20"
               >
                 ✕ CLOSE
               </button>
@@ -2270,7 +2353,7 @@ export default function App() {
             <div className="w-full max-w-md rounded-2xl border-4 border-slate-800 shadow-2xl relative bg-slate-950 overflow-hidden flex flex-col p-1">
               <button 
                 onClick={() => setIsLogsOpen(false)}
-                className="absolute top-3.5 right-4 text-slate-400 hover:text-white font-mono text-[10px] font-bold cursor-pointer border border-slate-800 hover:border-slate-700 rounded-lg px-2 py-1 bg-slate-900 z-50"
+                className="absolute top-3.5 right-4 text-slate-400 hover:text-white font-sans text-[10px] font-bold cursor-pointer border border-slate-800 hover:border-slate-700 rounded-lg px-2 py-1 bg-slate-900 z-50"
               >
                 ✕ CLOSE
               </button>
@@ -2292,21 +2375,19 @@ export default function App() {
 
         {/* 3. DRAWN PLAYABLE CARD DRAWER ALERT */}
         {drawnPlayableCard && (
-          <div className="absolute top-[62%] left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-900/95 backdrop-blur border border-indigo-500/50 rounded-2xl p-3 flex flex-col items-center justify-between gap-2.5 z-40 shadow-xl pointer-events-auto">
-            <div className="text-center">
-              <span className="text-[10px] font-mono text-indigo-300 block mb-0.5">You can play this card</span>
-              <span className="text-xs font-sans font-bold text-white truncate max-w-[280px] block leading-snug">{drawnPlayableCard.color === 'wild' ? drawnPlayableCard.value : `${drawnPlayableCard.color} ${drawnPlayableCard.value}`}</span>
-            </div>
+          <div className="absolute top-[50%] -translate-y-1/2 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-slate-900/95 backdrop-blur border border-sky-500/50 rounded-2xl p-3 flex flex-col items-center justify-between gap-2.5 z-40 shadow-xl pointer-events-auto">
+            <span className="text-sm font-black text-white">You drew a card you can play</span>
+            <UnoCardComponent card={drawnPlayableCard} size="sm" disabled />
             <div className="flex gap-2">
               <button
                 onClick={() => playCardFromHand(localPlayerIdx, drawnPlayableCard.id)}
-                className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white font-mono text-[10px] font-bold rounded-lg cursor-pointer shadow transition-all uppercase"
+                className="px-6 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-black uppercase cursor-pointer"
               >
                 Play it
               </button>
               <button
                 onClick={handleKeepDrawnCard}
-                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[10px] rounded-lg cursor-pointer transition-all uppercase"
+                className="px-6 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-black uppercase cursor-pointer"
               >
                 Keep it
               </button>
@@ -2345,16 +2426,16 @@ export default function App() {
         {isNamePromptOpen && (
           <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-fade-in pointer-events-auto">
             <div className="bg-slate-900 border-2 border-slate-800 rounded-3xl p-6 sm:p-8 w-full max-w-sm shadow-2xl relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-500" />
+              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-sky-500 via-purple-500 to-sky-500" />
               
               <div className="text-center space-y-2 mb-6">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center mx-auto mb-3">
-                  <Network className="w-6 h-6 text-indigo-400 animate-pulse" />
+                <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center mx-auto mb-3">
+                  <Network className="w-6 h-6 text-sky-400 animate-pulse" />
                 </div>
                 <h3 className="text-sm font-sans font-black text-slate-100 uppercase tracking-wider">
                   Who is playing?
                 </h3>
-                <p className="text-[10px] font-mono text-slate-400">
+                <p className="text-[10px] font-sans text-slate-400">
                   Pick a name and an avatar.
                 </p>
               </div>
@@ -2370,7 +2451,7 @@ export default function App() {
                 className="space-y-5"
               >
                 <div className="space-y-1.5">
-                  <label className="text-[9.5px] font-mono font-bold text-slate-400 block uppercase tracking-wider">
+                  <label className="text-[9.5px] font-sans font-bold text-slate-400 block uppercase tracking-wider">
                     Your name
                   </label>
                   <input
@@ -2380,12 +2461,12 @@ export default function App() {
                     placeholder="e.g. Vaibhav"
                     maxLength={15}
                     autoFocus
-                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 text-slate-200 rounded-xl text-xs font-sans focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 transition-all placeholder:text-slate-600 font-bold"
+                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 text-slate-200 rounded-xl text-xs font-sans focus:outline-none focus:border-sky-500/80 focus:ring-1 focus:ring-sky-500/30 transition-all placeholder:text-slate-600 font-bold"
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-[9.5px] font-mono font-bold text-slate-400 block uppercase tracking-wider">
+                  <label className="text-[9.5px] font-sans font-bold text-slate-400 block uppercase tracking-wider">
                     Avatar
                   </label>
                   <div className="grid grid-cols-5 gap-2 bg-slate-950/50 p-2 rounded-xl border border-slate-905">
@@ -2396,7 +2477,7 @@ export default function App() {
                         onClick={() => setTempAvatar(avatar)}
                         className={`w-8 h-8 flex items-center justify-center rounded-lg text-lg transition-all cursor-pointer ${
                           tempAvatar === avatar
-                            ? 'bg-indigo-500/20 border border-indigo-500/50 text-white scale-105'
+                            ? 'bg-sky-500/20 border border-sky-500/50 text-white scale-105'
                             : 'bg-slate-950 border border-slate-850 text-slate-400 hover:text-slate-200 hover:bg-slate-900'
                         }`}
                       >
@@ -2408,7 +2489,7 @@ export default function App() {
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white font-mono font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all shadow-lg hover:shadow-indigo-500/20 cursor-pointer"
+                  className="w-full py-2.5 bg-sky-600 hover:bg-sky-500 active:scale-[0.98] text-white font-sans font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all shadow-lg hover:shadow-sky-500/20 cursor-pointer"
                 >
                   Let's play
                 </button>
@@ -2442,22 +2523,22 @@ export default function App() {
         {/* 6. GAME OVER POPUP PANEL */}
         {gameStatus === 'game-over' && (
           <div className="absolute inset-0 bg-slate-950/85 backdrop-blur z-50 flex items-center justify-center p-3 animate-fade-in pointer-events-auto">
-            <div className="bg-slate-900 border-4 border-indigo-500/50 rounded-2xl p-6 text-center max-w-sm shadow-2xl relative overflow-hidden">
-              <div className="absolute -top-12 left-12 w-28 h-28 bg-indigo-500/10 rounded-full blur-2xl" />
+            <div className="bg-slate-900 border-4 border-sky-500/50 rounded-2xl p-6 text-center max-w-sm shadow-2xl relative overflow-hidden">
+              <div className="absolute -top-12 left-12 w-28 h-28 bg-sky-500/10 rounded-full blur-2xl" />
               
-              <div className="w-12 h-12 rounded-full bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center mx-auto mb-3 animate-bounce">
-                <Award className="w-6 h-6 text-indigo-400" />
+              <div className="w-12 h-12 rounded-full bg-sky-500/20 border border-sky-500/40 flex items-center justify-center mx-auto mb-3 animate-bounce">
+                <Award className="w-6 h-6 text-sky-400" />
               </div>
 
-              <h2 className="text-base font-black font-mono tracking-tight text-white mb-1">
+              <h2 className="text-base font-black font-sans tracking-tight text-white mb-1">
                 {winner === players[localPlayerIdx]?.id ? 'You win' : `${players.find(p => p.id === winner)?.name} wins`} {matchOver(scores) ? 'the game!' : 'the round!'}
               </h2>
               
-              <p className="text-xs text-slate-300 font-mono mb-3">
+              <p className="text-xs text-slate-300 font-sans mb-3">
                 +{handPoints(players.filter(p => p.id !== winner).flatMap(p => p.cards))} points · first to {WIN_SCORE} wins
               </p>
 
-              <ul className="bg-slate-950 p-3 border border-slate-800 rounded-xl mb-4 font-mono text-xs text-left space-y-1 min-w-56 max-h-40 overflow-y-auto">
+              <ul className="bg-slate-950 p-3 border border-slate-800 rounded-xl mb-4 font-sans text-xs text-left space-y-1 min-w-56 max-h-40 overflow-y-auto">
                 {[...players].sort((a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)).map((p) => (
                   <li key={p.id} className={`flex justify-between gap-6 ${p.id === winner ? 'text-amber-300 font-bold' : 'text-slate-300'}`}>
                     <span>{p.name}</span>
@@ -2471,7 +2552,7 @@ export default function App() {
               ) : (
                 <button
                   onClick={() => (isMultiplayer ? handleLaunchRoomGame() : startNewGame(botCount, botSpeedMs, !matchOver(scores)))}
-                  className="py-2 px-5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white font-mono font-bold text-xs rounded-xl cursor-pointer shadow-lg hover:shadow-indigo-500/20"
+                  className="py-2 px-5 bg-gradient-to-r from-sky-600 to-sky-500 text-white font-sans font-bold text-xs rounded-xl cursor-pointer shadow-lg hover:shadow-sky-500/20"
                 >
                   {matchOver(scores) ? 'New game' : 'Next round'}
                 </button>
