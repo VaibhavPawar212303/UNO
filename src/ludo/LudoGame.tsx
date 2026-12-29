@@ -175,7 +175,7 @@ export default function LudoGame({ onExit }: { onExit: () => void }) {
   }, [state?.version, actor?.isBot, isHost]);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(ellipse_at_center,#0b3f78_0%,#06264d_55%,#03132b_100%)] text-white flex flex-col items-center gap-3 p-3">
+    <main className="min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_center,#0b3f78_0%,#06264d_55%,#03132b_100%)] text-white flex flex-col items-center gap-2 p-2 sm:p-3">
       <header className="w-full max-w-xl flex items-center justify-between">
         <button onClick={() => { leave(); onExit(); }} className="rounded-full bg-black/40 px-4 py-1.5 text-sm font-bold cursor-pointer">← Games</button>
         <h1 className="text-3xl font-black italic text-amber-300 title-3d">LUDO</h1>
@@ -227,57 +227,71 @@ export default function LudoGame({ onExit }: { onExit: () => void }) {
       )}
 
       {state && (
-        <>
-          <ul className="w-full max-w-xl grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {state.players.map((p, i) => (
-              <li key={p.id} className={`rounded-xl px-3 py-1.5 border-2 text-xs font-bold ${i === state.turn && !state.winner ? 'border-white bg-black/60' : 'border-transparent bg-black/30'}`}>
-                <span className="inline-block w-3 h-3 rounded-full mr-1.5" style={{ background: HEX[p.color] }} />
-                {p.name}{p.id === me.id && ' (you)'}
-                <span className="block text-slate-300">{COLOR_NAMES[p.color]} · {p.tokens.filter((t) => t === HOME).length}/4 home</span>
-              </li>
-            ))}
+        <div className="w-full flex-1 flex flex-col items-center justify-center gap-3 sm:gap-4">
+          <ul className="w-full max-w-xl grid gap-1.5" style={{ gridTemplateColumns: `repeat(${state.players.length}, minmax(0, 1fr))` }}>
+            {state.players.map((p, i) => {
+              const active = i === state.turn && !state.winner;
+              return (
+                <li key={p.id} className={`rounded-xl px-1.5 py-1.5 border-2 text-center text-[11px] sm:text-xs font-bold transition-transform ${active ? 'border-white -translate-y-0.5' : 'border-transparent opacity-80'}`} style={{ background: `${HEX[p.color]}${active ? '' : '66'}` }}>
+                  <span className="block truncate">{p.id === me.id ? 'You' : p.name}</span>
+                  <span className="flex justify-center gap-1 mt-1" aria-label={`${COLOR_NAMES[p.color]}: ${p.tokens.filter((t) => t === HOME).length} of 4 home`}>
+                    {p.tokens.map((_, n) => (
+                      <span key={n} className={`w-2 h-2 rounded-full border border-white ${n < p.tokens.filter((t) => t === HOME).length ? 'bg-white' : ''}`} />
+                    ))}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
 
-          <div className="w-full" style={{ maxWidth: 'min(36rem, 64vh)' }}>
+          <div className="relative w-full" style={{ maxWidth: 'min(36rem, calc(100dvh - 15rem))', minWidth: 'min(100%, 18rem)' }}>
             <Board players={state.players} turn={state.turn} movable={choices} onToken={(t) => commit(move(state, t))} />
+            {state.winner && (
+              <motion.div initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 1.8 }} className="absolute inset-0 z-40 grid place-items-center">
+                <div className="rounded-2xl bg-slate-900 border-4 border-amber-400 px-6 py-4 text-center shadow-2xl">
+                  <p className="text-4xl">🏆</p>
+                  <p className="text-xl font-black">{state.winner === me.id ? 'You win!' : state.message}</p>
+                  {isHost ? (
+                    <button onClick={start} className={`${button} bg-emerald-500 text-slate-950 mt-3`}>Play again</button>
+                  ) : (
+                    <p className="text-sm text-slate-300 mt-2">Waiting for the host...</p>
+                  )}
+                </div>
+              </motion.div>
+            )}
           </div>
 
-          <div className="flex items-center gap-4 mt-3">
+          <div className="w-full max-w-xl rounded-3xl bg-black/40 border border-white/10 p-3 flex items-center gap-4 overflow-hidden relative">
             <motion.button
               key={state.version}
-              initial={{ rotate: state.dice === null ? 0 : -180, scale: state.dice === null ? 1 : 0.6 }}
+              initial={{ rotate: state.dice === null ? 0 : -360, scale: state.dice === null ? 1 : 0.5 }}
               animate={{ rotate: 0, scale: 1 }}
               disabled={!mine || state.dice !== null}
               onClick={() => commit(roll(state, rollDie()))}
               aria-label={mine && state.dice === null ? 'Roll the die' : `Die shows ${state.lastRoll}`}
-              className={`btn-3d w-16 h-16 rounded-2xl bg-white grid grid-cols-3 grid-rows-3 p-2 ${mine && state.dice === null ? 'cursor-pointer ring-4 ring-amber-300' : ''}`}
+              className={`btn-3d shrink-0 w-20 h-20 rounded-2xl bg-white grid grid-cols-3 grid-rows-3 p-2.5 ${mine && state.dice === null ? 'cursor-pointer ring-4 ring-amber-300' : ''}`}
             >
               {Array.from({ length: 9 }, (_, i) => (
-                <span key={i} className={`m-auto w-2.5 h-2.5 rounded-full ${PIPS[state.lastRoll].includes(i) ? 'bg-slate-900' : ''}`} />
+                <span key={i} className={`m-auto w-3 h-3 rounded-full ${PIPS[state.lastRoll].includes(i) ? 'bg-slate-900' : ''}`} />
               ))}
             </motion.button>
-            <div role="status" className="text-sm font-bold">
-              <p>{state.message}</p>
+            <div role="status" className="min-w-0 font-bold">
               {actor && (
-                <p className="text-amber-300">
-                  {mine ? (state.dice === null ? 'Your turn: roll' : choices.length ? 'Pick a token' : 'No move') : `${actor.name}'s turn`}
-                  {!actor.isBot && ` · ${secondsLeft}s`}
+                <p className="text-lg text-amber-300 leading-tight">
+                  {mine ? (state.dice === null ? 'Tap the die to roll' : choices.length ? 'Tap a glowing token' : 'No move') : `${actor.name}'s turn`}
                 </p>
               )}
+              <p className="text-sm text-slate-200">{state.message}</p>
             </div>
+            {actor && !actor.isBot && (
+              <span
+                aria-label={`${secondsLeft} seconds left`}
+                className={`absolute bottom-0 left-0 h-1.5 transition-[width] duration-300 ${secondsLeft <= 10 ? 'bg-rose-500' : 'bg-amber-300'}`}
+                style={{ width: `${(secondsLeft / TURN_SECONDS) * 100}%` }}
+              />
+            )}
           </div>
-
-          {state.winner && (
-            <div className="rounded-2xl bg-slate-900 border-4 border-amber-400 px-6 py-4 text-center">
-              <p className="text-xl font-black">{state.winner === me.id ? 'You win!' : state.message}</p>
-              {isHost ? (
-                <button onClick={start} className={`${button} bg-emerald-500 text-slate-950 mt-3`}>Play again</button>
-              ) : (
-                <p className="text-sm text-slate-300 mt-2">Waiting for the host...</p>
-              )}
-            </div>
-          )}
-        </>
+        </div>
       )}
     </main>
   );

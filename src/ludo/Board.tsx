@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, MotionConfig } from 'motion/react';
 import { HOME, YARD, SAFE_SQUARES, COLOR_NAMES, LudoPlayer, square } from './rules';
 
 export const HEX = ['#e11d48', '#059669', '#f59e0b', '#2563eb']; // red, green, yellow, blue
@@ -32,6 +33,67 @@ function spot(color: number, step: number, index: number): [number, number] {
   return [r + 0.5, c + 0.5];
 }
 
+// Tokens walk one square at a time; a captured one waits until the attacker has arrived
+function useWalking(players: LudoPlayer[]) {
+  const [shown, setShown] = useState(() => players.map((p) => p.tokens));
+  useEffect(() => {
+    const at = (pi: number, ti: number) => shown[pi]?.[ti] ?? players[pi].tokens[ti];
+    const walking = players.some((p, pi) => p.tokens.some((to, ti) => at(pi, ti) !== YARD && at(pi, ti) < to));
+    const next = players.map((p, pi) =>
+      p.tokens.map((to, ti) => {
+        const from = at(pi, ti);
+        if (from === to) return to;
+        if (from === YARD) return to;
+        if (from < to) return from + 1;
+        return walking ? from : to;
+      }),
+    );
+    if (JSON.stringify(next) === JSON.stringify(shown)) return;
+    const timer = setTimeout(() => setShown(next), 130);
+    return () => clearTimeout(timer);
+  }, [players, shown]);
+  return players.map((p, pi) => p.tokens.map((to, ti) => shown[pi]?.[ti] ?? to));
+}
+
+// Confetti from the middle when a token arrives home
+const Celebration = ({ color, name }: { color: number; name: string }) => (
+  <MotionConfig reducedMotion="user">
+    <div role="status" className="absolute inset-0 z-30 grid place-items-center pointer-events-none">
+      {Array.from({ length: 40 }, (_, i) => {
+        const angle = (i / 40) * Math.PI * 2;
+        const far = 22 + ((i * 13) % 26);
+        return (
+          <motion.span
+            key={i}
+            className="absolute w-2 h-3 rounded-sm"
+            style={{ background: i % 3 ? HEX[color] : HEX[i % 4] }}
+            initial={{ left: '50%', top: '50%', opacity: 1, rotate: 0 }}
+            animate={{ left: `${50 + Math.cos(angle) * far}%`, top: [`50%`, `${50 + Math.sin(angle) * far}%`, `${62 + Math.sin(angle) * far}%`], opacity: [1, 1, 0], rotate: 540 }}
+            transition={{ duration: 1.8, ease: 'easeOut' }}
+          />
+        );
+      })}
+      <motion.div
+        className="absolute w-[20%] aspect-square rounded-full border-4"
+        style={{ borderColor: HEX[color] }}
+        initial={{ scale: 0.3, opacity: 1 }}
+        animate={{ scale: 3.5, opacity: 0 }}
+        transition={{ duration: 0.9, repeat: 1 }}
+      />
+      <motion.div
+        className="rounded-2xl border-4 border-white px-5 py-2 text-center text-white shadow-2xl"
+        style={{ background: HEX[color] }}
+        initial={{ scale: 0, rotate: -20 }}
+        animate={{ scale: [0, 1.25, 1], rotate: 0 }}
+        transition={{ duration: 0.6 }}
+      >
+        <p className="text-2xl sm:text-4xl font-black italic">★ HOME! ★</p>
+        <p className="text-xs sm:text-sm font-bold">{name}</p>
+      </motion.div>
+    </div>
+  </MotionConfig>
+);
+
 interface Props {
   players: LudoPlayer[];
   turn: number;
@@ -40,13 +102,30 @@ interface Props {
 }
 
 export const Board: React.FC<Props> = ({ players, turn, movable, onToken }) => {
+  const steps = useWalking(players);
   const tokens = players.flatMap((p, pi) =>
-    p.tokens.map((step, ti) => ({ p, pi, ti, step, at: spot(p.color, step, ti) })),
+    steps[pi].map((step, ti) => ({ p, pi, ti, step, at: spot(p.color, step, ti) })),
   );
+
+  const homeCounts = steps.map((t) => t.filter((s) => s === HOME).length).join();
+  const lastCounts = useRef(homeCounts);
+  const [party, setParty] = useState<{ color: number; name: string; key: string } | null>(null);
+  useEffect(() => {
+    const before = lastCounts.current.split(',');
+    lastCounts.current = homeCounts;
+    const who = homeCounts.split(',').findIndex((n, i) => Number(n) > Number(before[i]));
+    if (who < 0) return;
+    setParty({ color: players[who].color, name: players[who].name, key: homeCounts });
+  }, [homeCounts]);
+  useEffect(() => {
+    if (!party) return;
+    const timer = setTimeout(() => setParty(null), 2200);
+    return () => clearTimeout(timer);
+  }, [party]);
   const seen: Record<string, number> = {};
 
   return (
-    <div className="relative aspect-square w-full rounded-xl bg-slate-100 border-8 border-[#7c4a21] shadow-[0_10px_0_#4a2a10,0_30px_40px_rgba(0,0,0,0.55)]">
+    <div className="relative aspect-square w-full rounded-lg sm:rounded-xl bg-slate-100 border-4 sm:border-8 border-[#7c4a21] shadow-[0_6px_0_#4a2a10,0_20px_30px_rgba(0,0,0,0.55)] sm:shadow-[0_10px_0_#4a2a10,0_30px_40px_rgba(0,0,0,0.55)]">
       {YARDS.map(([r, c], color) => (
         <div key={color} className="absolute p-[5%]" style={{ ...box(r, c, 6), background: HEX[color] }}>
           <div className="w-full h-full rounded-2xl bg-white shadow-inner" />
@@ -84,20 +163,22 @@ export const Board: React.FC<Props> = ({ players, turn, movable, onToken }) => {
             aria-label={`${COLOR_NAMES[p.color]} token ${ti + 1}${step === HOME ? ', home' : ''}`}
             disabled={!canClick}
             onClick={() => onToken(ti)}
-            className={`absolute rounded-full border-2 sm:border-[3px] border-white -translate-x-1/2 -translate-y-1/2 transition-all duration-500 ${
-              canClick ? 'z-20 cursor-pointer ring-4 ring-slate-900 animate-pulse' : 'z-10'
+            className={`absolute rounded-full border-2 sm:border-[3px] border-white -translate-x-1/2 -translate-y-1/2 transition-all duration-150 ${
+              canClick ? 'z-20 cursor-pointer ring-[3px] ring-slate-900 animate-pulse before:absolute before:-inset-2.5' : 'z-10'
             }`}
             style={{
               top: pct(at[0] - stack * 0.16),
               left: pct(at[1] + stack * 0.12),
-              width: pct(0.74),
-              height: pct(0.74),
-              background: `radial-gradient(circle at 35% 30%, #fff8, ${HEX[p.color]} 55%)`,
-              boxShadow: '0 4px 0 rgba(0,0,0,0.4)',
+              width: pct(step === HOME ? 0.66 : 0.88),
+              height: pct(step === HOME ? 0.66 : 0.88),
+              background: `radial-gradient(circle at 35% 30%, #fff 0 8%, ${HEX[p.color]} 55%, ${HEX[p.color]})`,
+              boxShadow: '0 3px 0 rgba(0,0,0,0.45), 0 0 0 1px rgba(0,0,0,0.35)',
             }}
           />
         );
       })}
+
+      {party && <Celebration key={party.key} color={party.color} name={party.name} />}
     </div>
   );
 };
