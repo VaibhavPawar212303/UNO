@@ -1,7 +1,7 @@
 // Run: npx tsx scripts/check-deck.ts
 import assert from 'node:assert';
 import { generateDefaultDeck, canPlayCard } from '../src/deckGenerator';
-import { handPoints, openingTurn, isBluff, matchOver } from '../src/rules';
+import { handPoints, openingTurn, isBluff, matchOver, pickCard } from '../src/rules';
 
 const deck = generateDefaultDeck();
 assert.equal(deck.length, 108);
@@ -32,3 +32,12 @@ assert.ok(!isBluff([find('blue', 'number')], red2, 'red', 0));
 assert.ok(!isBluff([find('red', 'number')], red2, 'red', 2)); // under a penalty only a red +2 counts
 assert.ok(matchOver({ a: 500 }) && !matchOver({ a: 499 }));
 console.log('rule checks passed');
+
+// Card chosen when the clock runs out
+const [wild4, wild, redSkip, redNum, blueSkip] = [find('wild', 'wild4'), find('wild', 'wild'), find('red', 'skip'), find('red', 'number'), find('blue', 'skip')];
+assert.equal(pickCard([wild4, wild, redNum], [wild4, wild, redNum]), redNum);
+assert.equal(pickCard([wild4, wild], [wild4, wild]), wild);
+assert.equal(pickCard([redNum, redSkip], [redNum, redSkip]), redSkip);
+assert.equal(pickCard([blueSkip, redSkip], [blueSkip, redSkip, redNum]), redSkip);
+assert.equal(pickCard([], []), undefined);
+console.log('auto-play checks passed');

@@ -21,3 +21,19 @@ export function openingTurn(card: UnoCard, players: number) {
 // A Wild +4 is a bluff if a card of the current color could have been played instead
 export const isBluff = (rest: UnoCard[], top: UnoCard, color: CardColor, pendingDraw: number) =>
   rest.some((c) => c.color === color && canPlayCard(c, top, color, pendingDraw));
+
+// The best card to play for someone whose clock ran out: keep wilds (the +4 last of all),
+// then use action cards, then the color held most, then the most points
+export function pickCard(playable: UnoCard[], hand: UnoCard[]): UnoCard | undefined {
+  const rank = (c: UnoCard) => [
+    c.type === 'wild4' ? 0 : c.color === 'wild' ? 1 : 2,
+    c.type === 'number' ? 0 : 1,
+    hand.filter((h) => h.color === c.color).length,
+    cardPoints(c),
+  ];
+  return [...playable].sort((a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    const i = x.findIndex((v, j) => v !== y[j]);
+    return i < 0 ? 0 : y[i] - x[i];
+  })[0];
+}

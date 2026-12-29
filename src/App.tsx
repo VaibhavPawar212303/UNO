@@ -30,7 +30,7 @@ import {
 
 import { Player, UnoCard, CardColor, GameLog } from './types';
 import { generateDefaultDeck, shuffleDeck, canPlayCard } from './deckGenerator';
-import { WIN_SCORE, handPoints, matchOver, openingTurn, isBluff } from './rules';
+import { WIN_SCORE, handPoints, matchOver, openingTurn, isBluff, pickCard } from './rules';
 import { UnoCardComponent, cardSymbol } from './components/UnoCardComponent';
 import { GameSettingsComponent } from './components/GameSettingsComponent';
 import { GameLogsComponent } from './components/GameLogsComponent';
@@ -1542,22 +1542,38 @@ export default function App() {
     });
   };
 
-  // Draw one card and pass, used when the turn clock runs out
-  const drawAndPass = (playerIndex: number) => {
+  // Play a card for someone whose clock ran out, calling UNO for them
+  const playFor = (playerIndex: number, card: UnoCard) => {
+    const player = playersRef.current[playerIndex];
+    if (player.cards.length === 2) unoDeclaredRef.current = { ...unoDeclaredRef.current, [player.id]: true };
+    playCardFromHand(playerIndex, card.id, card.color === 'wild' ? selectBotColor(player) : undefined);
+  };
+
+  // Clock ran out: play the best card, else take the penalty or draw one (and play it if it fits)
+  const autoPlay = (playerIndex: number) => {
+    const player = playersRef.current[playerIndex];
+    const topCard = discardPileRef.current[discardPileRef.current.length - 1];
+    triggerSpeech(player.id, 'Time up! ⏰');
+    addLog('warn', `${player.name} ran out of time`);
+
+    const playable = player.cards.filter((c) => canPlayCard(c, topCard, activeColorRef.current, pendingDrawRef.current));
+    const best = pickCard(playable, player.cards);
+    if (best) return playFor(playerIndex, best);
+    if (pendingDrawRef.current > 0) return takePenalty(playerIndex);
+
     updateUnoTarget(null);
-    drawCardForPlayer(playerIndex, 1, true);
+    const drawn = drawCardForPlayer(playerIndex, 1, true)[0];
     playSound('draw');
+    if (drawn && canPlayCard(drawn, topCard, activeColorRef.current)) return playFor(playerIndex, drawn);
     const nextIndex = getNextTurnIndex(gameDirectionRef.current, playerIndex, playersRef.current.length);
     updateCurrentPlayerIndex(nextIndex);
-    const message = `${playersRef.current[playerIndex]?.name} ran out of time`;
-    addLog('warn', message);
     writeRoomSync({
       deck: deckRef.current,
       discardPile: discardPileRef.current,
       players: playersRef.current,
       currentPlayerIndex: nextIndex,
       unoTarget: null,
-      logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'warn', message }],
+      logs: [...logsRef.current, { id: `log-${Math.random().toString(36).substring(2, 9)}`, timestamp: new Date().toLocaleTimeString(), type: 'warn', message: `${player.name} ran out of time` }],
     });
   };
 
@@ -1822,7 +1838,7 @@ export default function App() {
     }
   }, [gameStatus, isDealing, activeColor, isYourTurn]);
 
-  // What happens at 0: finish the choice in progress, otherwise take the penalty or draw one
+  // What happens at 0: finish the choice in progress, otherwise play the turn for them
   turnTimeoutRef.current = (overdue: number) => {
     const index = currentPlayerIndexRef.current;
     const player = playersRef.current[index];
@@ -1838,9 +1854,9 @@ export default function App() {
       updateActiveColor(color);
       writeRoomSync({ activeColor: color });
     }
-    if (mine && drawnPlayableCard) return handleKeepDrawnCard();
-    if (pendingDrawRef.current > 0) return takePenalty(index);
-    drawAndPass(index);
+    setIsColorChooserOpen(false);
+    if (mine && drawnPlayableCard) return playFor(index, drawnPlayableCard);
+    autoPlay(index);
   };
 
   // A fresh clock for every turn (a new player, or a new top card when the same player goes again)
