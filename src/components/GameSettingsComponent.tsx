@@ -44,7 +44,7 @@ export const GameSettingsComponent: React.FC<GameSettingsProps> = ({ onStartGame
       </div>
 
       <p className="text-xs text-slate-400 leading-relaxed">
-        Match the color, number or symbol. Stack +2 on +2 or +4 on +4, or take the whole total. Challenge a +4 you think was a bluff. Call UNO on your next-to-last card. First to 500 points wins.
+        Match the color, number or symbol. Stack +2 or +4 on a +2, and only +4 on a +4, or take the whole total. Challenge a +4 you think was a bluff. Call UNO on your next-to-last card. First to 500 points wins.
       </p>
 
       <button onClick={() => onStartGame(bots, speed)} className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-black uppercase cursor-pointer">

@@ -33,9 +33,9 @@ export function shuffleDeck(deck: UnoCard[]): UnoCard[] {
   return newDeck;
 }
 
-// While a penalty is waiting, only the same kind stacks: +2 on +2, +4 on +4
+// While a penalty is waiting: +2 or +4 can go on a +2, only +4 can go on a +4
 export function canPlayCard(card: UnoCard, topCard: UnoCard, activeColor: CardColor, pendingDraw = 0): boolean {
-  if (pendingDraw > 0) return card.type === topCard.type;
+  if (pendingDraw > 0) return card.type === 'wild4' || card.type === topCard.type;
   if (card.color === 'wild' || card.color === activeColor) return true;
   return card.type === topCard.type && card.value === topCard.value;
 }

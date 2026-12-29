@@ -1,4 +1,4 @@
-// Rules from Mattel's UNO sheet (service.mattel.com/instruction_sheets/42003.pdf), plus stacking (+2 on +2, +4 on +4) as a house rule
+// Rules from Mattel's UNO sheet (service.mattel.com/instruction_sheets/42003.pdf), plus stacking (+2 or +4 on a +2, +4 on a +4) as a house rule
 import { UnoCard, CardColor } from './types';
 import { canPlayCard } from './deckGenerator';
 

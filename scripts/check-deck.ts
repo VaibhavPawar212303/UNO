@@ -8,9 +8,9 @@ assert.equal(deck.length, 108);
 const find = (color: string, type: string) => deck.find((c) => c.color === color && c.type === type)!;
 
 const red2 = find('red', 'draw2');
-// Penalty waiting: only the same kind can answer it
+// Penalty waiting: +2 or +4 on a +2, only +4 on a +4
 assert.ok(canPlayCard(find('blue', 'draw2'), red2, 'red', 2));
-assert.ok(!canPlayCard(find('wild', 'wild4'), red2, 'red', 2));
+assert.ok(canPlayCard(find('wild', 'wild4'), red2, 'red', 2));
 assert.ok(canPlayCard(find('wild', 'wild4'), find('wild', 'wild4'), 'red', 4));
 assert.ok(!canPlayCard(red2, find('wild', 'wild4'), 'red', 4));
 assert.ok(!canPlayCard(find('red', 'number'), red2, 'red', 2));
